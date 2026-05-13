@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Candidatos – PROGEP{% endblock %}
+{% block page_title %}Candidatos Inscritos{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label fw-semibold mb-1">Modalidade</label>
+        <div class="btn-group w-100" role="group">
+          <a href="{{ url_for('main.candidatos', modalidade='ESTAGIO', curso=curso_sel, nome=nome_sel) }}"
+             class="btn btn-sm {% if modalidade=='ESTAGIO' %}btn-ufpe{% else %}btn-outline-primary{% endif %}">
+            Estágios
+          </a>
+          <a href="{{ url_for('main.candidatos', modalidade='BOLSA', curso=curso_sel, nome=nome_sel) }}"
+             class="btn btn-sm {% if modalidade=='BOLSA' %}btn-ufpe{% else %}btn-outline-primary{% endif %}">
+            PROMULTI
+          </a>
+        </div>
+      </div>
+      <form method="get" class="col-md-6 d-flex gap-2">
+        <input type="hidden" name="modalidade" value="{{ modalidade }}">
+        <select name="curso" class="form-select form-select-sm">
+          <option value="">Todos os cursos</option>
+          {% for c in cursos %}
+          <option value="{{ c }}" {% if c==curso_sel %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+        <input type="text" name="nome" class="form-control form-control-sm"
+               placeholder="Buscar por nome..." value="{{ nome_sel }}">
+        <button class="btn btn-sm btn-ufpe">Filtrar</button>
+      </form>
+      <div class="col-md-3 d-flex gap-2 justify-content-end">
+        <a href="{{ url_for('main.novo_candidato') }}" class="btn btn-sm btn-success">
+          <i class="bi bi-person-plus"></i> Novo
+        </a>
+        <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalImportar">
+          <i class="bi bi-upload"></i> Importar xlsx
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>{{ lista|length }} candidato(s) – ordenados por inscrição</span>
+    <small class="text-muted">Cotas têm prioridade automática na convocação</small>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>#</th>
+          <th>Nome</th>
+          <th>CPF</th>
+          <th>Curso</th>
+          <th>Período</th>
+          <th>Cota</th>
+          <th>Inscrição</th>
+          <th>Conv.</th>
+          <th>Rej.</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cd in lista %}
+        <tr>
+          <td class="text-muted">{{ loop.index }}</td>
+          <td><strong>{{ cd.nome }}</strong><br>
+              <small class="text-muted">{{ cd.email or '' }}</small></td>
+          <td>{{ cd.cpf }}</td>
+          <td>{{ cd.curso }}</td>
+          <td>{{ cd.periodo or '—' }}</td>
+          <td>
+            {% if cd.modalidade_cota and cd.modalidade_cota|lower not in ['ampla concorrência','nao','não'] %}
+              <span class="badge bg-info text-dark">{{ cd.modalidade_cota }}</span>
+            {% else %}
+              <span class="text-muted small">AC</span>
+            {% endif %}
+          </td>
+          <td>{{ cd.data_inscricao | fmt_date }}</td>
+          <td><span class="badge bg-secondary">{{ cd.total_conv }}</span></td>
+          <td>
+            {% if cd.total_rej > 0 %}
+              <span class="badge bg-danger">{{ cd.total_rej }}</span>
+            {% else %}
+              <span class="text-muted">0</span>
+            {% endif %}
+          </td>
+          <td>
+            <a href="{{ url_for('main.editar_candidato', cid=cd.id) }}"
+               class="btn btn-xs btn-outline-secondary btn-sm">
+              <i class="bi bi-pencil"></i>
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="10" class="text-center text-muted py-4">Nenhum candidato encontrado.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal fade" id="modalImportar" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="post" action="{{ url_for('main.importar_candidatos') }}" enctype="multipart/form-data">
+        <div class="modal-header">
+          <h5 class="modal-title">Importar Planilha Google Forms</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-muted small">
+            Selecione a planilha <code>.xlsx</code> gerada automaticamente pelo Google Forms.
+            O sistema identificará o cabeçalho e importará os candidatos automaticamente.
+            Registros duplicados (mesmo CPF + modalidade + curso) serão ignorados.
+          </p>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Modalidade</label>
+            <select name="modalidade" class="form-select">
+              <option value="ESTAGIO" {% if modalidade=='ESTAGIO' %}selected{% endif %}>Estágio</option>
+              <option value="BOLSA" {% if modalidade=='BOLSA' %}selected{% endif %}>Bolsa PROMULTI</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Arquivo xlsx</label>
+            <input type="file" name="arquivo" class="form-control" accept=".xlsx" required>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-ufpe">Importar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

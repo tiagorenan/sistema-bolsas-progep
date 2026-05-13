@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Editar' if candidato else 'Novo' }} Candidato{% endblock %}
+{% block page_title %}{{ 'Editar' if candidato else 'Novo' }} Candidato{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">Dados do Candidato</div>
+      <div class="card-body">
+        <form method="post">
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label class="form-label fw-semibold">Nome Completo *</label>
+              <input type="text" name="nome" class="form-control"
+                     value="{{ candidato.nome if candidato else '' }}" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">CPF *</label>
+              <input type="text" name="cpf" class="form-control" placeholder="000.000.000-00"
+                     value="{{ candidato.cpf if candidato else '' }}" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Data de Nascimento</label>
+              <input type="date" name="data_nascimento" class="form-control"
+                     value="{{ candidato.data_nascimento if candidato else '' }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Modalidade *</label>
+              <select name="modalidade" class="form-select" required>
+                <option value="ESTAGIO" {% if candidato and candidato.modalidade=='ESTAGIO' %}selected{% endif %}>Estágio</option>
+                <option value="BOLSA" {% if candidato and candidato.modalidade=='BOLSA' %}selected{% endif %}>Bolsa PROMULTI</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Data de Inscrição</label>
+              <input type="date" name="data_inscricao" class="form-control"
+                     value="{{ candidato.data_inscricao if candidato else '' }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">E-mail</label>
+              <input type="email" name="email" class="form-control"
+                     value="{{ candidato.email if candidato else '' }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Contatos (telefone/WhatsApp)</label>
+              <input type="text" name="contatos" class="form-control"
+                     value="{{ candidato.contatos if candidato else '' }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Curso *</label>
+              <input type="text" name="curso" class="form-control"
+                     value="{{ candidato.curso if candidato else '' }}" required>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">Período</label>
+              <input type="text" name="periodo" class="form-control"
+                     value="{{ candidato.periodo if candidato else '' }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Modalidade de Cota</label>
+              <select name="modalidade_cota" class="form-select">
+                <option value="Ampla Concorrência" {% if not candidato or candidato.modalidade_cota in ['Ampla Concorrência','','None','None'] %}selected{% endif %}>Ampla Concorrência</option>
+                <option value="PPI" {% if candidato and candidato.modalidade_cota=='PPI' %}selected{% endif %}>PPI</option>
+                <option value="PCD" {% if candidato and candidato.modalidade_cota=='PCD' %}selected{% endif %}>PCD</option>
+                <option value="Baixa Renda" {% if candidato and candidato.modalidade_cota=='Baixa Renda' %}selected{% endif %}>Baixa Renda</option>
+                <option value="Indígena" {% if candidato and candidato.modalidade_cota=='Indígena' %}selected{% endif %}>Indígena</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Campus</label>
+              <select name="campus" class="form-select">
+                <option value="">—</option>
+                <option value="Recife" {% if candidato and candidato.campus=='Recife' %}selected{% endif %}>Recife</option>
+                <option value="Caruaru" {% if candidato and candidato.campus=='Caruaru' %}selected{% endif %}>Caruaru</option>
+                <option value="Vitória" {% if candidato and candidato.campus=='Vitória' %}selected{% endif %}>Vitória</option>
+                <option value="Agreste" {% if candidato and candidato.campus=='Agreste' %}selected{% endif %}>Agreste</option>
+              </select>
+            </div>
+            <div class="col-md-8">
+              <label class="form-label fw-semibold">Disponibilidade de Horário</label>
+              <input type="text" name="disponibilidade" class="form-control"
+                     placeholder="Ex: Manhã / Tarde / Integral"
+                     value="{{ candidato.disponibilidade if candidato else '' }}">
+            </div>
+            <div class="col-md-12">
+              <label class="form-label fw-semibold">Bairro / Cidade de Residência</label>
+              <input type="text" name="bairro_cidade" class="form-control"
+                     value="{{ candidato.bairro_cidade if candidato else '' }}">
+            </div>
+          </div>
+          <div class="mt-4 d-flex gap-2">
+            <button type="submit" class="btn btn-ufpe">
+              <i class="bi bi-floppy me-1"></i>Salvar
+            </button>
+            <a href="{{ url_for('main.candidatos') }}" class="btn btn-outline-secondary">Cancelar</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

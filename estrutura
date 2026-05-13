@@ -1,0 +1,16 @@
+BOLSAS_ESTAGIOS_SISTEMA/
+├── app/
+│   ├── models/
+│   │   └── database.py        <-- (Conteúdo do db.py)
+│   ├── routes/
+│   │   └── routes.py          <-- (As rotas que estão no app.py)
+│   ├── static/                <-- (CSS, JS, Imagens)
+│   ├── templates/             <-- (Arquivos .html)
+│   ├── utils/
+│   │   └── exports.py         <-- (Conteúdo do exports_module.py)
+│   └── __init__.py            <-- (Configuração da App Factory)
+├── config/
+│   └── config.py              <-- (Configurações de DB, Secret Keys)
+├── venv/
+├── run.py                     <-- (Arquivo simples para iniciar o servidor)
+└── requirements.txt           <-- (Não esqueça de corrigir o nome!)

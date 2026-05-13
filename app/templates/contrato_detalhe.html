@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Contrato #{{ ct.id }} – PROGEP{% endblock %}
+{% block page_title %}Contrato #{{ ct.id }} – {{ ct.nome }}{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Dados do Contrato</span>
+        <span class="badge {% if ct.status=='ATIVO' %}badge-ativo{% else %}badge-encerrado{% endif %}">
+          {{ ct.status }}
+        </span>
+      </div>
+      <div class="card-body">
+        <div class="row g-2">
+          <div class="col-md-6"><small class="text-muted">Estudante</small><div class="fw-bold">{{ ct.nome }}</div></div>
+          <div class="col-md-3"><small class="text-muted">CPF</small><div>{{ ct.cpf }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Modalidade</small><div>{{ ct.modalidade }}</div></div>
+          <div class="col-md-6"><small class="text-muted">Curso</small><div>{{ ct.curso }}</div></div>
+          <div class="col-md-6"><small class="text-muted">Unidade / Centro</small>
+            <div>{{ ct.unidade }} – {{ ct.centro }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Início</small><div>{{ ct.data_inicio | fmt_date }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Prazo Limite</small><div>{{ ct.data_fim | fmt_date }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Término</small><div>{{ ct.data_termino | fmt_date }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Motivo Término</small><div>{{ ct.motivo_termino or '—' }}</div></div>
+          <hr class="my-2">
+          <div class="col-md-3"><small class="text-muted">Valor Bolsa</small><div class="fw-bold">{{ ct.valor_bolsa | brl }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Aux. Transporte</small><div>{{ ct.aux_transporte | brl if ct.aux_transporte else '—' }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Retroativo</small><div>{{ ct.retroativo | brl if ct.retroativo else '—' }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Renovação</small><div>{{ ct.renovacao or '—' }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Banco</small><div>{{ ct.banco or '—' }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Agência</small><div>{{ ct.agencia or '—' }}</div></div>
+          <div class="col-md-4"><small class="text-muted">Conta Corrente</small><div>{{ ct.conta or '—' }}</div></div>
+          <div class="col-md-12"><small class="text-muted">Processo</small><div>{{ ct.processo or '—' }}</div></div>
+          {% if ct.obs_retroativo %}
+          <div class="col-12"><small class="text-muted">Obs. Retroativo</small><div>{{ ct.obs_retroativo }}</div></div>
+          {% endif %}
+          {% if ct.observacoes %}
+          <div class="col-12"><small class="text-muted">Observações</small><div>{{ ct.observacoes }}</div></div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Frequências -->
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Frequência Mensal</span>
+        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalFreq">
+          <i class="bi bi-plus"></i> Registrar
+        </button>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead class="table-light">
+            <tr><th>Mês Ref.</th><th>Status</th><th>Ofício</th></tr>
+          </thead>
+          <tbody>
+            {% for f in frequencias %}
+            <tr>
+              <td>{{ f.mes_ref }}</td>
+              <td>
+                {% if f.status_freq == 'ENVIOU' %}
+                  <span class="badge bg-success">Enviou</span>
+                {% elif f.status_freq == 'NAO_ENVIOU' %}
+                  <span class="badge bg-danger">Não Enviou</span>
+                {% else %}
+                  <span class="badge bg-secondary">Pendente</span>
+                {% endif %}
+              </td>
+              <td>{{ f.oficio or '—' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-center text-muted py-2">Sem registros.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Painel lateral -->
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header">Declarações PDF</div>
+      <div class="card-body d-grid gap-2">
+        <a href="{{ url_for('exportar_declaracao', cid=ct.id, tipo='vinculo') }}"
+           class="btn btn-outline-primary btn-sm">
+          <i class="bi bi-file-earmark-pdf me-1"></i>Declaração de Vínculo
+        </a>
+        <a href="{{ url_for('exportar_declaracao', cid=ct.id, tipo='orientador') }}"
+           class="btn btn-outline-secondary btn-sm">
+          <i class="bi bi-file-earmark-pdf me-1"></i>Declaração p/ Orientador
+        </a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Contato</div>
+      <div class="card-body">
+        <div class="mb-2">
+          <small class="text-muted d-block">E-mail</small>
+          {{ ct.email or '—' }}
+        </div>
+        <div>
+          <small class="text-muted d-block">Contatos</small>
+          {{ ct.contatos or '—' }}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Frequência -->
+<div class="modal fade" id="modalFreq" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="post" action="/frequencia/{{ ct.id }}">
+        <div class="modal-header">
+          <h5 class="modal-title">Registrar Frequência</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Mês de Referência</label>
+            <input type="text" name="mes_ref" class="form-control" placeholder="Ex: MARÇO/2026" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Status</label>
+            <select name="status_freq" class="form-select">
+              <option value="ENVIOU">Enviou</option>
+              <option value="NAO_ENVIOU">Não Enviou</option>
+              <option value="PENDENTE">Pendente</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Ofício</label>
+            <input type="text" name="oficio" class="form-control" placeholder="Nº do ofício (opcional)">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-ufpe">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

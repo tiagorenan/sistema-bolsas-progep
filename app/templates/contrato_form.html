@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}Novo Contrato – PROGEP{% endblock %}
+{% block page_title %}Novo Contrato{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-9">
+    <div class="card">
+      <div class="card-header">Registrar Novo Contrato</div>
+      <div class="card-body">
+        <form method="post" id="frmContrato">
+          <!-- Busca por CPF -->
+          <div class="row g-3 mb-3 align-items-end">
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Modalidade *</label>
+              <select name="modalidade" id="selModalidade" class="form-select" required>
+                <option value="ESTAGIO" {% if f.get('modalidade')=='ESTAGIO' %}selected{% endif %}>Estágio</option>
+                <option value="BOLSA" {% if f.get('modalidade')=='BOLSA' %}selected{% endif %}>Bolsa PROMULTI</option>
+              </select>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label fw-semibold">CPF do Candidato *</label>
+              <input type="text" name="cpf_busca" id="cpfBusca" class="form-control"
+                     placeholder="000.000.000-00" value="{{ f.get('cpf_busca','') }}" required>
+            </div>
+            <div class="col-md-3">
+              <button type="button" class="btn btn-outline-primary w-100" id="btnBuscar">
+                <i class="bi bi-search"></i> Verificar CPF
+              </button>
+            </div>
+            <div id="cpfStatus" class="col-12"></div>
+          </div>
+
+          <hr>
+
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Unidade *</label>
+              <select name="unidade_id" id="selUnidade" class="form-select" required>
+                <option value="">Selecione a unidade...</option>
+                {% for u in unidades %}
+                <option value="{{ u.id }}" {% if f.get('unidade_id')==u.id|string %}selected{% endif %}>
+                  {{ u.centro }} – {{ u.nome }}
+                </option>
+                {% endfor %}
+              </select>
+              <div id="vagasInfo" class="form-text"></div>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Data de Início *</label>
+              <input type="date" name="data_inicio" class="form-control"
+                     value="{{ f.get('data_inicio','') }}" required>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Data Fim (Prazo)</label>
+              <input type="date" name="data_fim" class="form-control"
+                     value="{{ f.get('data_fim','') }}">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Valor da Bolsa (R$)</label>
+              <input type="number" name="valor_bolsa" step="0.01" class="form-control"
+                     value="{{ f.get('valor_bolsa','') }}">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Aux. Transporte (R$)</label>
+              <input type="number" name="aux_transporte" step="0.01" class="form-control"
+                     value="{{ f.get('aux_transporte','') }}">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Banco (3 dígitos)</label>
+              <input type="text" name="banco" class="form-control" maxlength="3"
+                     value="{{ f.get('banco','') }}">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Agência (4 dígitos)</label>
+              <input type="text" name="agencia" class="form-control" maxlength="4"
+                     value="{{ f.get('agencia','') }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Conta Corrente</label>
+              <input type="text" name="conta" class="form-control"
+                     value="{{ f.get('conta','') }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Tipo de Bolsa</label>
+              <select name="tipo_bolsa" class="form-select">
+                <option value="">—</option>
+                <option value="PROMULTI 400">PROMULTI 400</option>
+                <option value="PROMULTI 572">PROMULTI 572</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Processo Admissional</label>
+              <input type="text" name="processo" class="form-control"
+                     value="{{ f.get('processo','') }}">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Retroativo (R$)</label>
+              <input type="number" name="retroativo" step="0.01" class="form-control"
+                     value="{{ f.get('retroativo','') }}">
+            </div>
+            <div class="col-md-9">
+              <label class="form-label fw-semibold">Observação Retroativo</label>
+              <input type="text" name="obs_retroativo" class="form-control"
+                     value="{{ f.get('obs_retroativo','') }}">
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Observações Gerais</label>
+              <textarea name="observacoes" class="form-control" rows="2">{{ f.get('observacoes','') }}</textarea>
+            </div>
+          </div>
+
+          <div class="mt-4 d-flex gap-2">
+            <button type="submit" class="btn btn-ufpe">
+              <i class="bi bi-floppy me-1"></i>Salvar Contrato
+            </button>
+            <a href="{{ url_for('main.contratos') }}" class="btn btn-outline-secondary">Cancelar</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById("btnBuscar").addEventListener("click", async () => {
+  const cpf = document.getElementById("cpfBusca").value.trim();
+  const mod  = document.getElementById("selModalidade").value;
+  if (!cpf) return;
+  const res = await fetch(`/api/cpf_check/${encodeURIComponent(cpf)}/${mod}`);
+  const data = await res.json();
+  const el = document.getElementById("cpfStatus");
+  if (data.ativo_outro_setor) {
+    el.innerHTML = `<div class="alert alert-danger py-2">
+      ⚠️ Este CPF já possui contrato <strong>ATIVO</strong> em outro setor nesta modalidade.
+      Encerre o contrato anterior antes de prosseguir.
+    </div>`;
+  } else {
+    el.innerHTML = `<div class="alert alert-success py-2">
+      ✅ CPF verificado. Sem duplicidade ativa para esta modalidade.
+    </div>`;
+  }
+});
+
+document.getElementById("selUnidade").addEventListener("change", async function() {
+  const uid = this.value;
+  const mod  = document.getElementById("selModalidade").value;
+  if (!uid) return;
+  const res = await fetch(`/api/vagas/${uid}/${mod}`);
+  const data = await res.json();
+  const info = document.getElementById("vagasInfo");
+  if (data.disponiveis <= 0) {
+    info.innerHTML = `<span class="text-danger fw-semibold">⚠️ Teto de vagas atingido para esta unidade!</span>`;
+  } else {
+    info.innerHTML = `<span class="text-success">Vagas disponíveis: <strong>${data.disponiveis}</strong></span>`;
+  }
+});
+</script>
+{% endblock %}

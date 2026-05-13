@@ -1,0 +1,194 @@
+import sqlite3
+import os
+from datetime import datetime, date
+
+DB_PATH = os.path.join(os.path.dirname(__file__), "sistema.db")
+
+
+def get_conn():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db():
+    conn = get_conn()
+    c = conn.cursor()
+
+    # ── Unidades e vagas ──────────────────────────────────────────────
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS unidades (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        centro      TEXT NOT NULL,
+        nome        TEXT NOT NULL,
+        teto_estagios   INTEGER DEFAULT 0,
+        teto_bolsas     INTEGER DEFAULT 0,
+        UNIQUE(centro, nome)
+    )""")
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS vagas (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        unidade_id  INTEGER NOT NULL REFERENCES unidades(id),
+        modalidade  TEXT NOT NULL CHECK(modalidade IN ('ESTAGIO','BOLSA')),
+        status      TEXT NOT NULL DEFAULT 'ABERTA'
+                        CHECK(status IN ('ABERTA','EM_SELECAO','OCUPADA')),
+        descricao   TEXT
+    )""")
+
+    # ── Candidatos / Inscrições ───────────────────────────────────────
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS candidatos (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome            TEXT NOT NULL,
+        cpf             TEXT NOT NULL,
+        data_nascimento TEXT,
+        email           TEXT,
+        contatos        TEXT,
+        bairro_cidade   TEXT,
+        curso           TEXT NOT NULL,
+        periodo         TEXT,
+        modalidade_cota TEXT,
+        campus          TEXT,
+        disponibilidade TEXT,
+        modalidade      TEXT NOT NULL CHECK(modalidade IN ('ESTAGIO','BOLSA')),
+        data_inscricao  TEXT NOT NULL,
+        historico_link  TEXT,
+        vinculo_link    TEXT,
+        UNIQUE(cpf, modalidade, curso)
+    )""")
+
+    # ── Contratos ativos ─────────────────────────────────────────────
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS contratos (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        candidato_id    INTEGER NOT NULL REFERENCES candidatos(id),
+        unidade_id      INTEGER NOT NULL REFERENCES unidades(id),
+        modalidade      TEXT NOT NULL CHECK(modalidade IN ('ESTAGIO','BOLSA')),
+        data_inicio     TEXT NOT NULL,
+        data_fim        TEXT,
+        data_termino    TEXT,
+        motivo_termino  TEXT,
+        status          TEXT NOT NULL DEFAULT 'ATIVO'
+                            CHECK(status IN ('ATIVO','ENCERRADO','SUSPENSO')),
+        valor_bolsa     REAL,
+        aux_transporte  REAL,
+        banco           TEXT,
+        agencia         TEXT,
+        conta           TEXT,
+        retroativo      REAL DEFAULT 0,
+        obs_retroativo  TEXT,
+        processo        TEXT,
+        tipo_bolsa      TEXT,
+        renovacao       TEXT DEFAULT 'NAO',
+        alerta_enviado  INTEGER DEFAULT 0,
+        observacoes     TEXT
+    )""")
+
+    # ── Histórico de rejeições ────────────────────────────────────────
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS rejeicoes (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        candidato_id    INTEGER NOT NULL REFERENCES candidatos(id),
+        unidade_id      INTEGER NOT NULL REFERENCES unidades(id),
+        motivo          TEXT,
+        data_rejeicao   TEXT NOT NULL
+    )""")
+
+    # ── Convocações / Envios para entrevista ─────────────────────────
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS convocacoes (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        candidato_id    INTEGER NOT NULL REFERENCES candidatos(id),
+        unidade_id      INTEGER NOT NULL REFERENCES unidades(id),
+        data_envio      TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'ENVIADO'
+                            CHECK(status IN ('ENVIADO','APROVADO','REJEITADO','DESISTIU'))
+    )""")
+
+    # ── Frequência mensal ─────────────────────────────────────────────
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS frequencias (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        contrato_id     INTEGER NOT NULL REFERENCES contratos(id),
+        mes_ref         TEXT NOT NULL,
+        status_freq     TEXT DEFAULT 'PENDENTE'
+                            CHECK(status_freq IN ('ENVIOU','NAO_ENVIOU','PENDENTE')),
+        oficio          TEXT
+    )""")
+
+    conn.commit()
+    conn.close()
+
+
+# ── Helpers ───────────────────────────────────────────────────────────
+
+def calcular_alertas():
+    """Retorna contratos que precisam de alerta de renovação ou encerramento."""
+    conn = get_conn()
+    c = conn.cursor()
+    hoje = date.today()
+    alertas = []
+
+    rows = c.execute("""
+        SELECT ct.id, cd.nome, cd.cpf, u.nome AS unidade, ct.data_inicio,
+               ct.data_fim, ct.modalidade, ct.status, ct.renovacao
+        FROM contratos ct
+        JOIN candidatos cd ON cd.id = ct.candidato_id
+        JOIN unidades u    ON u.id  = ct.unidade_id
+        WHERE ct.status = 'ATIVO'
+    """).fetchall()
+
+    for r in rows:
+        inicio = datetime.strptime(r["data_inicio"], "%Y-%m-%d").date()
+        meses  = (hoje - inicio).days // 30
+
+        # 30 dias antes do encerramento
+        if r["data_fim"]:
+            fim = datetime.strptime(r["data_fim"], "%Y-%m-%d").date()
+            dias_restantes = (fim - hoje).days
+            if 0 <= dias_restantes <= 30:
+                alertas.append({**dict(r), "tipo": "VENCIMENTO_PROXIMO",
+                                 "dias_restantes": dias_restantes})
+
+        if meses >= 23:
+            alertas.append({**dict(r), "tipo": "ENCERRAMENTO_OBRIGATORIO", "meses": meses})
+        elif meses >= 11 and r["renovacao"] == "NAO":
+            alertas.append({**dict(r), "tipo": "CONFIRMAR_RENOVACAO", "meses": meses})
+
+    conn.close()
+    return alertas
+
+
+def cpf_ativo_em_outro_setor(cpf: str, modalidade: str, unidade_id: int | None = None) -> bool:
+    conn = get_conn()
+    c = conn.cursor()
+    q = """
+        SELECT ct.id FROM contratos ct
+        JOIN candidatos cd ON cd.id = ct.candidato_id
+        WHERE cd.cpf = ? AND ct.modalidade = ? AND ct.status = 'ATIVO'
+    """
+    params = [cpf, modalidade]
+    if unidade_id:
+        q += " AND ct.unidade_id != ?"
+        params.append(unidade_id)
+    result = c.execute(q, params).fetchone()
+    conn.close()
+    return result is not None
+
+
+def vagas_disponiveis(unidade_id: int, modalidade: str) -> int:
+    conn = get_conn()
+    c = conn.cursor()
+    u = c.execute("SELECT teto_estagios, teto_bolsas FROM unidades WHERE id=?",
+                  (unidade_id,)).fetchone()
+    if not u:
+        conn.close()
+        return 0
+    teto = u["teto_estagios"] if modalidade == "ESTAGIO" else u["teto_bolsas"]
+    ativos = c.execute("""
+        SELECT COUNT(*) FROM contratos WHERE unidade_id=? AND modalidade=? AND status='ATIVO'
+    """, (unidade_id, modalidade)).fetchone()[0]
+    conn.close()
+    return max(0, teto - ativos)

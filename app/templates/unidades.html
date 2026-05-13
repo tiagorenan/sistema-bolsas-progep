@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Unidades – PROGEP{% endblock %}
+{% block page_title %}Unidades e Controle de Vagas{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Nova Unidade</div>
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Centro Acadêmico *</label>
+            <input type="text" name="centro" class="form-control"
+                   placeholder="Ex: CCEN, CIn, CAC..." required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Nome da Unidade/Setor *</label>
+            <input type="text" name="nome" class="form-control"
+                   placeholder="Ex: Secretaria de Graduação" required>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label fw-semibold">Teto Estágios</label>
+              <input type="number" name="teto_estagios" class="form-control" value="0" min="0">
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-semibold">Teto Bolsas</label>
+              <input type="number" name="teto_bolsas" class="form-control" value="0" min="0">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-ufpe w-100">
+            <i class="bi bi-plus-circle me-1"></i>Cadastrar
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">{{ lista|length }} unidade(s) cadastrada(s)</div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Centro</th>
+              <th>Unidade/Setor</th>
+              <th class="text-center">Estágios<br><small class="fw-normal text-muted">Ativos / Teto</small></th>
+              <th class="text-center">Bolsas<br><small class="fw-normal text-muted">Ativas / Teto</small></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in lista %}
+            <tr>
+              <td><strong>{{ u.centro }}</strong></td>
+              <td>{{ u.nome }}</td>
+              <td class="text-center">
+                <span class="badge {% if u.teto_estagios and u.estagios_ativos >= u.teto_estagios %}bg-danger
+                  {% elif u.teto_estagios and u.estagios_ativos >= u.teto_estagios * 0.8 %}bg-warning text-dark
+                  {% else %}bg-success{% endif %}">
+                  {{ u.estagios_ativos }} / {{ u.teto_estagios or '∞' }}
+                </span>
+              </td>
+              <td class="text-center">
+                <span class="badge {% if u.teto_bolsas and u.bolsas_ativas >= u.teto_bolsas %}bg-danger
+                  {% elif u.teto_bolsas and u.bolsas_ativas >= u.teto_bolsas * 0.8 %}bg-warning text-dark
+                  {% else %}bg-success{% endif %}">
+                  {{ u.bolsas_ativas }} / {{ u.teto_bolsas or '∞' }}
+                </span>
+              </td>
+              <td>
+                <button class="btn btn-sm btn-outline-secondary"
+                        data-bs-toggle="modal" data-bs-target="#modalEdit{{ u.id }}">
+                  <i class="bi bi-pencil"></i>
+                </button>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-center text-muted py-4">Nenhuma unidade cadastrada.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% for u in lista %}
+<div class="modal fade" id="modalEdit{{ u.id }}" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="post" action="{{ url_for('main.editar_unidade', uid=u.id) }}">
+        <div class="modal-header">
+          <h5 class="modal-title">Editar – {{ u.nome }}</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Centro</label>
+            <input type="text" name="centro" class="form-control" value="{{ u.centro }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Nome</label>
+            <input type="text" name="nome" class="form-control" value="{{ u.nome }}" required>
+          </div>
+          <div class="row g-2">
+            <div class="col-6">
+              <label class="form-label fw-semibold">Teto Estágios</label>
+              <input type="number" name="teto_estagios" class="form-control" value="{{ u.teto_estagios }}">
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-semibold">Teto Bolsas</label>
+              <input type="number" name="teto_bolsas" class="form-control" value="{{ u.teto_bolsas }}">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-ufpe">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

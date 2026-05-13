@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Contratos – PROGEP{% endblock %}
+{% block page_title %}Contratos – {{ modalidade }}{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <div class="btn-group w-100">
+          <a href="{{ url_for('main.contratos', modalidade='ESTAGIO', status=status_sel) }}"
+             class="btn btn-sm {% if modalidade=='ESTAGIO' %}btn-ufpe{% else %}btn-outline-primary{% endif %}">
+            Estágios
+          </a>
+          <a href="{{ url_for('main.contratos', modalidade='BOLSA', status=status_sel) }}"
+             class="btn btn-sm {% if modalidade=='BOLSA' %}btn-ufpe{% else %}btn-outline-primary{% endif %}">
+            PROMULTI
+          </a>
+        </div>
+      </div>
+      <form method="get" class="col-md-6 d-flex gap-2">
+        <input type="hidden" name="modalidade" value="{{ modalidade }}">
+        <select name="status" class="form-select form-select-sm">
+          <option value="">Todos</option>
+          <option value="ATIVO" {% if status_sel=='ATIVO' %}selected{% endif %}>Ativos</option>
+          <option value="ENCERRADO" {% if status_sel=='ENCERRADO' %}selected{% endif %}>Encerrados</option>
+        </select>
+        <input type="text" name="nome" class="form-control form-control-sm"
+               placeholder="Nome..." value="{{ nome_sel }}">
+        <button class="btn btn-sm btn-ufpe">Filtrar</button>
+      </form>
+      <div class="col-md-3 text-end">
+        <a href="{{ url_for('main.novo_contrato') }}" class="btn btn-sm btn-success">
+          <i class="bi bi-plus-circle"></i> Novo Contrato
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">{{ lista|length }} contrato(s)</div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Nome / CPF</th>
+          <th>Curso</th>
+          <th>Unidade / Centro</th>
+          <th>Início</th>
+          <th>Prazo</th>
+          <th>Bolsa</th>
+          <th>Transp.</th>
+          <th>Status</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ct in lista %}
+        <tr>
+          <td>
+            <strong>{{ ct.nome }}</strong><br>
+            <small class="text-muted">{{ ct.cpf }}</small>
+          </td>
+          <td>{{ ct.curso }}</td>
+          <td>{{ ct.unidade }}<br><small class="text-muted">{{ ct.centro }}</small></td>
+          <td>{{ ct.data_inicio | fmt_date }}</td>
+          <td>{{ ct.data_fim | fmt_date }}</td>
+          <td>{{ ct.valor_bolsa | brl }}</td>
+          <td>{{ ct.aux_transporte | brl if ct.aux_transporte else '—' }}</td>
+          <td>
+            {% if ct.status == 'ATIVO' %}
+              <span class="badge badge-ativo">ATIVO</span>
+            {% elif ct.status == 'ENCERRADO' %}
+              <span class="badge badge-encerrado">ENCERRADO</span>
+            {% else %}
+              <span class="badge bg-warning text-dark">{{ ct.status }}</span>
+            {% endif %}
+          </td>
+          <td class="text-nowrap">
+            <a href="{{ url_for('main.detalhe_contrato', cid=ct.id) }}"
+               class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i></a>
+            {% if ct.status == 'ATIVO' %}
+            <button class="btn btn-sm btn-outline-danger"
+                    data-bs-toggle="modal" data-bs-target="#modalEncerrar{{ ct.id }}">
+              <i class="bi bi-x-circle"></i>
+            </button>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="text-center text-muted py-4">Nenhum contrato encontrado.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% for ct in lista %}
+{% if ct.status == 'ATIVO' %}
+<div class="modal fade" id="modalEncerrar{{ ct.id }}" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="post" action="{{ url_for('main.encerrar_contrato', cid=ct.id) }}">
+        <div class="modal-header">
+          <h5 class="modal-title">Encerrar Contrato – {{ ct.nome }}</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Data de Término</label>
+            <input type="date" name="data_termino" class="form-control" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Motivo do Término</label>
+            <select name="motivo_termino" class="form-select">
+              <option value="">Selecione...</option>
+              <option>Encerramento por prazo máximo</option>
+              <option>Desligamento a pedido</option>
+              <option>Desistiu</option>
+              <option>Participando de outra bolsa</option>
+              <option>Fora do prazo</option>
+              <option>Outro</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" class="btn btn-danger">Encerrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+{% endblock %}

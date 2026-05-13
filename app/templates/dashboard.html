@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – PROGEP{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1"><i class="bi bi-file-earmark-person me-1"></i>Estágios Ativos</div>
+        <div class="fs-2 fw-bold text-primary">{{ stats.estagios_ativos }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card gold h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1"><i class="bi bi-mortarboard me-1"></i>Bolsas PROMULTI Ativas</div>
+        <div class="fs-2 fw-bold" style="color:var(--ufpe-gold)">{{ stats.bolsas_ativas }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card green h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1"><i class="bi bi-people me-1"></i>Candidatos Inscritos</div>
+        <div class="fs-2 fw-bold text-success">{{ stats.candidatos }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card orange h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1"><i class="bi bi-building me-1"></i>Unidades Cadastradas</div>
+        <div class="fs-2 fw-bold text-warning">{{ stats.unidades }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header bg-warning text-dark d-flex align-items-center gap-2">
+        <i class="bi bi-bell-fill"></i> Alertas
+        <span class="badge bg-dark ms-auto">{{ alertas|length }}</span>
+      </div>
+      <div class="card-body p-0">
+        {% if alertas %}
+        <ul class="list-group list-group-flush">
+          {% for a in alertas %}
+          <li class="list-group-item py-2">
+            <div class="d-flex justify-content-between align-items-start">
+              <div>
+                <strong>{{ a.nome }}</strong>
+                <div class="text-muted small">{{ a.unidade }}</div>
+              </div>
+              {% if a.tipo == 'ENCERRAMENTO_OBRIGATORIO' %}
+                <span class="badge bg-danger text-wrap">Encerramento<br>Obrigatório</span>
+              {% elif a.tipo == 'CONFIRMAR_RENOVACAO' %}
+                <span class="badge bg-warning text-dark text-wrap">Confirmar<br>Renovação</span>
+              {% else %}
+                <span class="badge badge-alerta text-white">Vence em {{ a.dias_restantes }}d</span>
+              {% endif %}
+            </div>
+            <small class="text-muted">Início: {{ a.data_inicio | fmt_date }} — {{ a.modalidade }}</small>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="p-3 text-center text-muted">
+          <i class="bi bi-check-circle text-success fs-3"></i>
+          <div class="mt-1">Nenhum alerta pendente.</div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header" style="background:var(--ufpe-blue);color:#fff">
+        <i class="bi bi-bar-chart me-1"></i> Ocupação por Centro Acadêmico
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Centro</th>
+              <th class="text-center">Estágios<br><small class="text-muted fw-normal">Ativos / Teto</small></th>
+              <th class="text-center">Bolsas<br><small class="text-muted fw-normal">Ativas / Teto</small></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for o in ocupacao %}
+            <tr>
+              <td><strong>{{ o.centro or '—' }}</strong></td>
+              <td class="text-center">
+                <span class="badge {% if o.teto_e and o.estagios >= o.teto_e %}bg-danger{% elif o.teto_e and o.estagios >= o.teto_e * 0.8 %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                  {{ o.estagios }} / {{ o.teto_e or '∞' }}
+                </span>
+              </td>
+              <td class="text-center">
+                <span class="badge {% if o.teto_b and o.bolsas >= o.teto_b %}bg-danger{% elif o.teto_b and o.bolsas >= o.teto_b * 0.8 %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                  {{ o.bolsas }} / {{ o.teto_b or '∞' }}
+                </span>
+              </td>
+            </tr>
+            {% endfor %}
+            {% if not ocupacao %}
+            <tr><td colspan="3" class="text-center text-muted py-3">Nenhuma unidade cadastrada.</td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mt-1">
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header">Ações Rápidas</div>
+      <div class="card-body d-flex flex-wrap gap-2">
+        <a href="{{ url_for('main.novo_candidato') }}" class="btn btn-ufpe btn-sm">
+          <i class="bi bi-person-plus me-1"></i>Novo Candidato
+        </a>
+        <a href="{{ url_for('main.novo_contrato') }}" class="btn btn-outline-primary btn-sm">
+          <i class="bi bi-file-earmark-plus me-1"></i>Novo Contrato
+        </a>
+        <a href="{{ url_for('main.unidades') }}" class="btn btn-outline-secondary btn-sm">
+          <i class="bi bi-building me-1"></i>Gerenciar Unidades
+        </a>
+        <a href="{{ url_for('main.convocacoes') }}" class="btn btn-outline-success btn-sm">
+          <i class="bi bi-send me-1"></i>Convocar Candidatos
+        </a>
+        <a href="{{ url_for('main.exportar_pagamento', modalidade='ESTAGIO', mes=now_mes) }}"
+           class="btn btn-outline-success btn-sm">
+          <i class="bi bi-file-earmark-excel me-1"></i>Exportar Pag. Estágios
+        </a>
+        <a href="{{ url_for('main.exportar_pagamento', modalidade='BOLSA', mes=now_mes) }}"
+           class="btn btn-outline-success btn-sm">
+          <i class="bi bi-file-earmark-excel me-1"></i>Exportar Pag. PROMULTI
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
