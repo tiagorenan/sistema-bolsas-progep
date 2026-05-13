@@ -18,15 +18,19 @@ bolsistas (PROMULTI 400 / PROMULTI 572).
 
 ```bash
 # 1. Entre na pasta do sistema
-cd sistema_bolsas
+cd bolsas_estagios_sistema
 
-# 2. Instale as dependências
-pip install flask openpyxl reportlab
+# 2. Crie um ambiente virtual (opcional, mas recomendado)
+python3 -m venv venv
+source venv/bin/activate  # No Windows: venv\Scripts\activate
 
-# 3. Inicie o servidor
-python3 app.py
+# 3. Instale as dependências
+pip install -r requirements.txt
 
-# 4. Acesse no navegador
+# 4. Inicie o servidor
+python run.py
+
+# 5. Acesse no navegador
 # http://127.0.0.1:5000
 ```
 
@@ -37,9 +41,8 @@ No Windows, use `python` no lugar de `python3`.
 ## Funcionalidades Implementadas
 
 ### Módulo de Candidatos
-- Cadastro manual de candidatos (Estágio ou PROMULTI)
-- **Importação automática** das planilhas `.xlsx` geradas pelo Google Forms
-- Fila ordenada por: data de inscrição + sistema de cotas
+- Cadastro manual de candidatos (Estágio ou Bolsa)
+- Filtros por modalidade, curso e nome
 - Histórico de rejeições por unidade
 - Controle de convocações por setor
 
@@ -62,15 +65,16 @@ No Windows, use `python` no lugar de `python3`.
 - **Vencimento próximo**: contratos com prazo nos próximos 30 dias
 - **Confirmação de renovação**: contratos com ~11 meses (1º ano)
 - **Encerramento obrigatório**: contratos com ~23 meses (prazo máximo de 2 anos)
+- Painel com estatísticas gerais (estágios ativos, bolsas ativas, candidatos, unidades)
 
 ### Módulo de Unidades e Vagas
 - Cadastro de centros acadêmicos e unidades/setores
 - Configuração de teto de vagas para Estágios e Bolsas por unidade
-- Painel de ocupação com indicador visual (verde/amarelo/vermelho)
+- Painel de ocupação com indicador visual
 
 ### Módulo de Exportação
 - **Planilha de Pagamento – Estágios** (`.xlsx`): formato PROGEP com cabeçalho institucional
-- **Planilha de Pagamento – PROMULTI** (`.xlsx`): formato com frequência e ofício
+- **Planilha de Pagamento – Bolsas** (`.xlsx`): formato com frequência e ofício
 - **Declaração de Vínculo** (`.pdf`): gerada por contrato, com dados puxados do banco
 - **Declaração para o Orientador** (`.pdf`): gerada por contrato
 
@@ -79,25 +83,55 @@ No Windows, use `python` no lugar de `python3`.
 ## Estrutura de Arquivos
 
 ```
-sistema_bolsas/
-├── app.py                  # Aplicação Flask principal (rotas)
-├── exports_module.py       # Geração de Excel e PDF
-├── instalar.sh             # Script de instalação (Linux/Mac)
-├── database/
-│   ├── __init__.py
-│   └── db.py               # Banco de dados SQLite + helpers
-├── templates/
-│   ├── base.html           # Layout base com sidebar UFPE
-│   ├── dashboard.html      # Painel principal
-│   ├── candidatos.html     # Lista e importação de candidatos
-│   ├── candidato_form.html # Formulário de candidato
-│   ├── contratos.html      # Lista de contratos
-│   ├── contrato_form.html  # Novo contrato (com validação de CPF/vagas)
-│   ├── contrato_detalhe.html # Detalhe + declarações
-│   ├── unidades.html       # Gerenciamento de unidades e tetos
-│   └── convocacoes.html    # Fila e histórico de convocações
-└── exports/                # Arquivos gerados (xlsx, pdf)
+bolsas_estagios_sistema/
+├── run.py                  # Arquivo principal para iniciar a aplicação
+├── requirements.txt        # Dependências do projeto
+├── README.md              # Este arquivo
+├── app/
+│   ├── __init__.py        # Inicialização da aplicação Flask
+│   ├── models/
+│   │   └── models.py      # Banco de dados SQLite + helpers
+│   ├── routes/
+│   │   └── main.py        # Rotas e lógica da aplicação
+│   ├── static/            # Arquivos estáticos (CSS, JS, imagens)
+│   ├── templates/
+│   │   ├── base.html           # Layout base com sidebar UFPE
+│   │   ├── dashboard.html      # Painel principal
+│   │   ├── candidatos.html     # Lista e filtros de candidatos
+│   │   ├── candidato_form.html # Formulário de candidato
+│   │   ├── contratos.html      # Lista de contratos
+│   │   ├── contrato_form.html  # Novo contrato (com validação de CPF/vagas)
+│   │   ├── contrato_detalhe.html # Detalhe + declarações
+│   │   ├── unidades.html       # Gerenciamento de unidades e tetos
+│   │   └── convocacoes.html    # Fila e histórico de convocações
+│   └── utils/
+│       └── exports_module.py   # Geração de Excel e PDF
+├── config/                # Configurações da aplicação
+└── tests/                 # Testes unitários (em desenvolvimento)
 ```
+
+---
+
+## Tecnologias Utilizadas
+
+- **Flask**: Framework web Python
+- **SQLite**: Banco de dados relacional
+- **openpyxl**: Geração de planilhas Excel
+- **reportlab**: Geração de documentos PDF
+- **ttkbootstrap**: Estilos Bootstrap para interface
+
+---
+
+## Banco de Dados
+
+O banco de dados SQLite é criado automaticamente na primeira execução (`sistema.db`).
+Principais tabelas: `unidades`, `vagas`, `candidatos`, `contratos`, `convocacoes`, `rejeicoes`, `frequencias`.
+
+---
+
+## Autor
+
+Desenvolvido para o Extencionismo 4 - UFPE
 
 ---
 
