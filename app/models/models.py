@@ -1,14 +1,75 @@
-import sqlite3
 import os
+import re
+import sqlite3
 from datetime import datetime, date
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "sistema.db")
+DB_PATH = os.environ.get(
+    "DB_PATH",
+    os.path.join(os.path.dirname(__file__), "sistema.db"),
+)
+
+
+class PostgresCursor:
+    """Adapta a interface usada pelo projeto (placeholders ? e fetch por índice/nome)."""
+
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def execute(self, sql, params=None):
+        sql = re.sub(
+            r"\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b",
+            "BIGSERIAL PRIMARY KEY",
+            sql,
+            flags=re.IGNORECASE,
+        )
+        sql = sql.replace("?", "%s")
+        self._cursor.execute(sql, params or ())
+        return self
+
+    def fetchone(self):
+        return self._cursor.fetchone()
+
+    def fetchall(self):
+        return self._cursor.fetchall()
+
+    @property
+    def rowcount(self):
+        return self._cursor.rowcount
+
+
+class PostgresConnection:
+    def __init__(self, connection):
+        self._connection = connection
+
+    def cursor(self):
+        from psycopg2.extras import DictCursor
+        return PostgresCursor(self._connection.cursor(cursor_factory=DictCursor))
+
+    def execute(self, sql, params=None):
+        cursor = self.cursor()
+        return cursor.execute(sql, params)
+
+    def commit(self):
+        self._connection.commit()
+
+    def rollback(self):
+        self._connection.rollback()
+
+    def close(self):
+        self._connection.close()
 
 
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
+    database_url = os.environ.get("DATABASE_URL")
+    if database_url:
+        import psycopg2
+        return PostgresConnection(psycopg2.connect(database_url))
+
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 
 
