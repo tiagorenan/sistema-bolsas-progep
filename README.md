@@ -189,15 +189,15 @@ A aplicação continua sendo servida pelo Flask (templates e arquivos estáticos
 ### Render
 
 1. No Render, crie um Blueprint a partir deste repositório e selecione `render.yaml`.
-2. Revise os recursos e custos apresentados antes de aprovar. O Blueprint declara PostgreSQL e um Web Service.
-3. Defina `ADMIN_USERNAME` e `ADMIN_PASSWORD_HASH` como secrets/variáveis privadas do serviço.
+2. Selecione o plano Free. O Blueprint cria apenas o Web Service; o banco PostgreSQL gratuito deve ser provisionado separadamente em um provedor com plano gratuito (por exemplo, Supabase Free).
+3. Defina `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` e `DATABASE_URL` como secrets/variáveis privadas do serviço. Não use SQLite em produção: o disco do Render Free é efêmero.
 4. Gere o hash de senha localmente (não envie a senha em chats nem a coloque no Git):
 
 ```bash
 python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('SUA_SENHA_FORTE'))"
 ```
 
-5. Guarde o hash gerado em `ADMIN_PASSWORD_HASH`. Defina `APP_ENV=production`, `SECRET_KEY` e `ORIGIN_TOKEN` como variáveis secretas. O Blueprint gera valores aleatórios para as duas últimas.
+5. Guarde o hash gerado em `ADMIN_PASSWORD_HASH`. Defina `APP_ENV=production`, `SECRET_KEY`, `ORIGIN_TOKEN` e `DATABASE_URL` como variáveis secretas. O Blueprint gera valores aleatórios para `SECRET_KEY` e `ORIGIN_TOKEN`.
 6. O banco PostgreSQL começa vazio. Antes de usar dados reais, planeje a importação dos dados locais SQLite e valide os totais e relacionamentos. Não copie um arquivo SQLite com dados pessoais para o Git.
 
 ### Cloudflare Worker
@@ -213,6 +213,15 @@ O arquivo `cloudflare/wrangler.toml` serve como ponto de partida para publicaç�
 ### Desenvolvimento local
 
 Sem `DATABASE_URL`, o sistema continua usando SQLite local. Para desenvolvimento, configure `FLASK_DEBUG=1` apenas na máquina local. Nunca reutilize a chave de desenvolvimento em produção.
+
+### Limitações do plano gratuito
+
+- O Render Free suspende o serviço após 15 minutos sem tráfego; a primeira requisição pode levar cerca de um minuto para acordar.
+- O sistema de arquivos do Render Free é efêmero. Nunca grave o banco SQLite nem uploads no disco local do serviço.
+- O limite mensal de horas gratuitas é compartilhado pelo workspace; ao esgotar, os serviços podem ser suspensos até o próximo mês.
+- O Supabase Free tem quotas, pode pausar projetos inativos e não substitui backups e SLA de um banco pago.
+- Cloudflare Workers Free tem limite de 100 mil requisições por dia e 10 ms de CPU por requisição.
+- Estes planos gratuitos são apropriados para desenvolvimento, demonstração e homologação, não para um sistema institucional com CPFs e dados bancários reais. Não coloque dados pessoais reais nessa implantação.
 
 ### Dados existentes
 
