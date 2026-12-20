@@ -1,11 +1,11 @@
-import os
 from werkzeug.security import generate_password_hash
 
 from app import create_app
+import app.models.models as models
 
 
 def build_app(tmp_path, monkeypatch, **environment):
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "test.db"))
+    models.DB_PATH = str(tmp_path / "test.db")
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("APP_ENV", raising=False)
     for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD_HASH", "ORIGIN_TOKEN"):
