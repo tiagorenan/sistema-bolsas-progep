@@ -170,3 +170,50 @@ As tabelas são:
 
 Projeto de extensão – UFPE  
 Para a Coordenação de Provimentos e Concursos – PROGEP/UFPE
+
+---
+
+## Publicação segura (Render + Cloudflare)
+
+A aplicação continua sendo servida pelo Flask (templates e arquivos estáticos). O Worker da Cloudflare atua como proxy reverso para o Render; não publique a pasta `app/templates` diretamente no Pages, pois os templates usam Jinja.
+
+### Segurança antes de receber dados reais
+
+- Em produção, o sistema exige `SECRET_KEY`, `ORIGIN_TOKEN`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` e `DATABASE_URL`.
+- O login administrativo protege todas as telas e operações. A sessão usa cookies HttpOnly, Secure em produção e SameSite=Lax.
+- O Worker envia `X-Origin-Token` para impedir acesso direto à origem Render. Esse token deve existir apenas nos secrets do Worker e nas variáveis privadas do Render, nunca no JavaScript do navegador.
+- As rotas POST recebem proteção CSRF. Não habilite a aplicação pública sem definir as credenciais e configurar o proxy.
+- O endpoint `/healthz` é público para o health check do Render e não retorna dados pessoais.
+- Configure também Cloudflare Access (política de identidade/e-mail institucional) para limitar quem chega ao Worker. O login interno continua sendo uma segunda barreira.
+
+### Render
+
+1. No Render, crie um Blueprint a partir deste repositório e selecione `render.yaml`.
+2. Revise os recursos e custos apresentados antes de aprovar. O Blueprint declara PostgreSQL e um Web Service.
+3. Defina `ADMIN_USERNAME` e `ADMIN_PASSWORD_HASH` como secrets/variáveis privadas do serviço.
+4. Gere o hash de senha localmente (não envie a senha em chats nem a coloque no Git):
+
+```bash
+python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('SUA_SENHA_FORTE'))"
+```
+
+5. Guarde o hash gerado em `ADMIN_PASSWORD_HASH`. Defina `APP_ENV=production`, `SECRET_KEY` e `ORIGIN_TOKEN` como variáveis secretas. O Blueprint gera valores aleatórios para as duas últimas.
+6. O banco PostgreSQL começa vazio. Antes de usar dados reais, planeje a importação dos dados locais SQLite e valide os totais e relacionamentos. Não copie um arquivo SQLite com dados pessoais para o Git.
+
+### Cloudflare Worker
+
+1. Crie um Worker usando `cloudflare/worker.js` e publique-o.
+2. Configure a variável `RENDER_ORIGIN` com a URL exata do Web Service no Render.
+3. Cadastre `ORIGIN_TOKEN` como secret do Worker com o mesmo valor configurado no Render.
+4. Associe um domínio/rota ao Worker e configure Cloudflare Access para esse hostname.
+5. Teste login, formulários, geração de arquivos e acesso direto à URL Render (deve retornar 403 fora do Worker).
+
+O arquivo `cloudflare/wrangler.toml` serve como ponto de partida para publicação via Wrangler. O Worker precisa ser o único caminho público de acesso à aplicação; não exponha o token ao navegador.
+
+### Desenvolvimento local
+
+Sem `DATABASE_URL`, o sistema continua usando SQLite local. Para desenvolvimento, configure `FLASK_DEBUG=1` apenas na máquina local. Nunca reutilize a chave de desenvolvimento em produção.
+
+### Dados existentes
+
+A mudança para PostgreSQL não copia automaticamente o conteúdo de `app/models/sistema.db`. Faça backup e migração controlada antes de apontar a produção para dados reais.
