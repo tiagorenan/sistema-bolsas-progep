@@ -8,7 +8,7 @@
     <div class="row g-2 align-items-end">
       <div class="col-md-3">
         <div class="btn-group w-100">
-          <a href="{{ url_for('main.contratos', modalidade='ESTAGIO', status=status_sel) }}"
+          {% if session.get('role') == 'ESTAGIO' %}<a href="{{ url_for('main.contratos', modalidade='ESTAGIO', status=status_sel) }}"
              class="btn btn-sm {% if modalidade=='ESTAGIO' %}btn-ufpe{% else %}btn-outline-primary{% endif %}">
             Estágios
           </a>
