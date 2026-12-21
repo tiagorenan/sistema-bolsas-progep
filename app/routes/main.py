@@ -14,23 +14,48 @@ main_bp = Blueprint('main', __name__)
 def dashboard():
     conn = get_conn()
     c = conn.cursor()
+    role = session.get("role", "ESTAGIO")
+
+    if role == "GESTOR":
+        stats = {
+            "estagios_ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade='ESTAGIO' AND status='ATIVO'").fetchone()[0],
+            "bolsas_ativas": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade='BOLSA' AND status='ATIVO'").fetchone()[0],
+            "candidatos_estagio": c.execute("SELECT COUNT(*) FROM candidatos WHERE modalidade='ESTAGIO'").fetchone()[0],
+            "candidatos_bolsa": c.execute("SELECT COUNT(*) FROM candidatos WHERE modalidade='BOLSA'").fetchone()[0],
+            "contratos_encerrados": c.execute("SELECT COUNT(*) FROM contratos WHERE status='ENCERRADO'").fetchone()[0],
+            "unidades": c.execute("SELECT COUNT(*) FROM unidades").fetchone()[0],
+        }
+        alertas = calcular_alertas()
+        stats["alertas_estagio"] = sum(1 for item in alertas if item["modalidade"] == "ESTAGIO")
+        stats["alertas_bolsa"] = sum(1 for item in alertas if item["modalidade"] == "BOLSA")
+        ocupacao = c.execute("""
+            SELECT u.centro,
+              SUM(CASE WHEN ct.modalidade='ESTAGIO' AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS estagios,
+              SUM(CASE WHEN ct.modalidade='BOLSA' AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS bolsas,
+              SUM(u.teto_estagios) AS teto_e, SUM(u.teto_bolsas) AS teto_b
+            FROM unidades u LEFT JOIN contratos ct ON ct.unidade_id=u.id
+            GROUP BY u.centro ORDER BY u.centro
+        """).fetchall()
+        conn.close()
+        return render_template("gestor_dashboard.html", stats=stats, ocupacao=ocupacao)
+
+    modalidade = role if role in ("ESTAGIO", "BOLSA") else "ESTAGIO"
     stats = {
-        "estagios_ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade='ESTAGIO' AND status='ATIVO'").fetchone()[0],
-        "bolsas_ativas": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade='BOLSA' AND status='ATIVO'").fetchone()[0],
-        "candidatos": c.execute("SELECT COUNT(*) FROM candidatos").fetchone()[0],
+        "ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade=? AND status='ATIVO'", (modalidade,)).fetchone()[0],
+        "candidatos": c.execute("SELECT COUNT(*) FROM candidatos WHERE modalidade=?", (modalidade,)).fetchone()[0],
         "unidades": c.execute("SELECT COUNT(*) FROM unidades").fetchone()[0],
     }
     ocupacao = c.execute("""
         SELECT u.centro,
-               SUM(CASE WHEN ct.modalidade='ESTAGIO' AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS estagios,
-               SUM(CASE WHEN ct.modalidade='BOLSA' AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS bolsas,
-               SUM(u.teto_estagios) AS teto_e, SUM(u.teto_bolsas) AS teto_b
-        FROM unidades u LEFT JOIN contratos ct ON ct.unidade_id = u.id
+          SUM(CASE WHEN ct.modalidade=? AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS ativos,
+          SUM(CASE WHEN ?='ESTAGIO' THEN u.teto_estagios ELSE u.teto_bolsas END) AS teto
+        FROM unidades u LEFT JOIN contratos ct ON ct.unidade_id=u.id
         GROUP BY u.centro ORDER BY u.centro
-    """).fetchall()
-    alertas = calcular_alertas()
+    """, (modalidade, modalidade)).fetchall()
+    alertas = [item for item in calcular_alertas() if item["modalidade"] == modalidade]
     conn.close()
-    return render_template("dashboard.html", stats=stats, ocupacao=ocupacao, alertas=alertas)
+    return render_template("dashboard.html", stats=stats, ocupacao=ocupacao,
+                           alertas=alertas, modalidade=modalidade)
 
 # --- CANDIDATOS ---
 @main_bp.route("/candidatos")
@@ -169,21 +194,26 @@ def unidades():
 
 @main_bp.route("/unidades/editar/<int:uid>", methods=["POST"])
 def editar_unidade(uid):
+    role = session.get("role", "ESTAGIO")
     f = request.form
     conn = get_conn()
     try:
-        conn.execute("""
-            UPDATE unidades SET centro=?, nome=?, teto_estagios=?, teto_bolsas=?
-            WHERE id=?
-        """, (f["centro"].upper(), f["nome"], int(f.get("teto_estagios") or 0), int(f.get("teto_bolsas") or 0), uid))
+        if role == "ESTAGIO":
+            conn.execute("UPDATE unidades SET teto_estagios=? WHERE id=?",
+                         (int(f.get("teto_estagios") or 0), uid))
+        elif role == "BOLSA":
+            conn.execute("UPDATE unidades SET teto_bolsas=? WHERE id=?",
+                         (int(f.get("teto_bolsas") or 0), uid))
+        else:
+            abort(403)
         conn.commit()
-        flash("Unidade atualizada!", "success")
+        flash("Limite de vagas atualizado!", "success")
     except Exception as e:
         conn.rollback()
         flash(f"Erro ao atualizar: {e}", "danger")
     finally:
         conn.close()
-    return redirect(url_for('main.unidades'))
+    return redirect(url_for("main.unidades"))
 
 @main_bp.route("/convocacoes")
 def convocacoes():
