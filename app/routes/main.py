@@ -105,7 +105,7 @@ def novo_candidato():
 @main_bp.route("/contratos")
 def contratos():
     conn = get_conn()
-    modalidade = request.args.get("modalidade", "ESTAGIO")
+    modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     status = request.args.get("status", "ATIVO")
     q = "SELECT ct.*, cd.nome, cd.cpf, u.nome AS unidade FROM contratos ct JOIN candidatos cd ON cd.id = ct.candidato_id JOIN unidades u ON u.id = ct.unidade_id WHERE ct.modalidade = ?"
     lista = conn.execute(q, [modalidade]).fetchall()
@@ -336,7 +336,7 @@ def editar_candidato(cid):
             flash(f"Erro ao atualizar: {e}", "danger")
         finally:
             conn.close()
-        return redirect(url_for("main.candidatos", modalidade=f["modalidade"]))
+        return redirect(url_for("main.candidatos"))
     
     conn.close()
     return render_template("candidato_form.html", candidato=candidato)
