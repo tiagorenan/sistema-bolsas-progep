@@ -81,6 +81,7 @@
     <strong>PROGEP / UFPE</strong>
     Estágios &amp; Bolsas
   </div>
+  {% if session.get('role') != 'GESTOR' %}
   <nav class="nav flex-column mt-2">
     <span class="nav-section">Geral</span>
     <a class="nav-link {% if request.endpoint=='main.dashboard' %}active{% endif %}"
@@ -99,14 +100,8 @@
     </a>
 
     <span class="nav-section">Contratos</span>
-    <a class="nav-link {% if request.endpoint=='main.contratos' and request.args.get('modalidade') == 'ESTAGIO' %}active{% endif %}"
-       href="{{ url_for('main.contratos', modalidade='ESTAGIO') }}">
-      <i class="bi bi-file-earmark-person"></i> Estágios
-    </a>
-    <a class="nav-link {% if request.endpoint=='main.contratos' and request.args.get('modalidade') == 'BOLSA' %}active{% endif %}"
-       href="{{ url_for('main.contratos', modalidade='BOLSA') }}">
-      <i class="bi bi-mortarboard"></i> Bolsas PROMULTI
-    </a>
+    {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link" href="{{ url_for('main.contratos', modalidade='ESTAGIO') }}"><i class="bi bi-file-earmark-person"></i> Estágios</a>{% endif %}
+    {% if session.get('role') == 'BOLSA' %}<a class="nav-link" href="{{ url_for('main.contratos', modalidade='BOLSA') }}"><i class="bi bi-mortarboard"></i> Bolsas PROMULTI</a>{% endif %}
     <a class="nav-link" href="{{ url_for('main.novo_contrato') }}">
       <i class="bi bi-plus-circle"></i> Novo Contrato
     </a>
@@ -118,18 +113,16 @@
     </a>
 
     <span class="nav-section">Exportações</span>
-    <a class="nav-link" href="{{ url_for('main.exportar_pagamento', modalidade='ESTAGIO', mes=now_mes) }}">
-      <i class="bi bi-file-earmark-excel"></i> Pag. Estágios (xlsx)
-    </a>
-    <a class="nav-link" href="{{ url_for('main.exportar_pagamento', modalidade='BOLSA', mes=now_mes) }}">
-      <i class="bi bi-file-earmark-excel"></i> Pag. PROMULTI (xlsx)
-    </a>
+    {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link" href="{{ url_for('main.exportar_pagamento', modalidade='ESTAGIO', mes=now_mes) }}"><i class="bi bi-file-earmark-excel"></i> Pag. Estágios (xlsx)</a>{% endif %}
+    {% if session.get('role') == 'BOLSA' %}<a class="nav-link" href="{{ url_for('main.exportar_pagamento', modalidade='BOLSA', mes=now_mes) }}"><i class="bi bi-file-earmark-excel"></i> Pag. PROMULTI (xlsx)</a>{% endif %}
   </nav>
+  {% endif %}
 </div>
 
 <div class="topbar">
   <h1>{% block page_title %}Sistema PROGEP{% endblock %}</h1>
-  <div class="ms-auto d-flex gap-2">
+  <div class="ms-auto d-flex gap-2 align-items-center">
+    {% if session.get('username') %}<span class="small text-muted">{{ session.get('role') }}</span><form method="post" action="{{ url_for('logout') }}" class="m-0"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-secondary" type="submit">Sair</button></form>{% endif %}
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% for category, message in messages %}
         <div class="alert alert-{{ category }} alert-dismissible mb-0 py-1 px-3" role="alert">
