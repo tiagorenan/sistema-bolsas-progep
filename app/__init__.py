@@ -9,24 +9,31 @@ from werkzeug.security import check_password_hash
 
 from .models.models import init_db
 
+ROLE_CONFIG = {
+    "ESTAGIO": ("ESTAGIO_USERNAME", "ESTAGIO_PASSWORD_HASH"),
+    "BOLSA": ("BOLSA_USERNAME", "BOLSA_PASSWORD_HASH"),
+    "GESTOR": ("GESTOR_USERNAME", "GESTOR_PASSWORD_HASH"),
+}
+
+
+def _credentials():
+    return {
+        role: (os.environ.get(user_key), os.environ.get(hash_key))
+        for role, (user_key, hash_key) in ROLE_CONFIG.items()
+    }
+
 
 def create_app():
     app = Flask(__name__, template_folder="templates", static_folder="static")
     production = os.environ.get("APP_ENV", "").lower() == "production"
-    admin_username = os.environ.get("ADMIN_USERNAME")
-    admin_password_hash = os.environ.get("ADMIN_PASSWORD_HASH")
     origin_token = os.environ.get("ORIGIN_TOKEN")
+    credentials = _credentials()
 
     if production:
-        missing = [
-            name for name, value in (
-                ("SECRET_KEY", os.environ.get("SECRET_KEY")),
-                ("ORIGIN_TOKEN", origin_token),
-                ("ADMIN_USERNAME", admin_username),
-                ("ADMIN_PASSWORD_HASH", admin_password_hash),
-                ("DATABASE_URL", os.environ.get("DATABASE_URL")),
-            ) if not value
-        ]
+        required = ["SECRET_KEY", "ORIGIN_TOKEN", "DATABASE_URL"]
+        for user_key, hash_key in ROLE_CONFIG.values():
+            required.extend([user_key, hash_key])
+        missing = [key for key in required if not os.environ.get(key)]
         if missing:
             raise RuntimeError("Variáveis obrigatórias ausentes: " + ", ".join(missing))
 
@@ -42,50 +49,87 @@ def create_app():
     CSRFProtect(app)
 
     @app.before_request
-    def enforce_origin_and_login():
+    def enforce_origin_and_role():
         if request.endpoint == "healthz":
             return None
-
         if origin_token and not hmac.compare_digest(
             request.headers.get("X-Origin-Token", ""), origin_token
         ):
             abort(403)
 
-        if request.endpoint in {"login", "static"} or not (admin_username and admin_password_hash):
+        public = {"healthz", "login", "logout", "static", "access_estagio", "access_bolsa", "access_gestor"}
+        if request.endpoint in public:
             return None
 
-        if not session.get("authenticated"):
+        # Compatibilidade para desenvolvimento local sem credenciais configuradas.
+        if not production and not any(user and password for user, password in credentials.values()):
+            return None
+
+        role = session.get("role")
+        if role not in ROLE_CONFIG:
             next_path = request.full_path if request.query_string else request.path
             return redirect(url_for("login", next=next_path))
-        return None
+
+        if role == "GESTOR":
+            if request.endpoint != "main.dashboard":
+                abort(403)
+            return None
+
+        expected = role
+        modality = request.view_args.get("modalidade") if request.view_args else None
+        modality = modality or request.args.get("modalidade") or request.form.get("modalidade")
+        if modality and modality != expected:
+            abort(403)
+
+        if request.endpoint == "main.dashboard":
+            return None
+        if request.endpoint in {"main.unidades"}:
+            if request.method != "GET":
+                abort(403)
+            return None
+        if request.endpoint == "main.editar_unidade":
+            return None
+        if request.endpoint and request.endpoint.startswith("main."):
+            return None
+        abort(403)
+
+    @app.route("/acesso/estagios")
+    def access_estagio():
+        return redirect(url_for("login", role="ESTAGIO"))
+
+    @app.route("/acesso/bolsas")
+    def access_bolsa():
+        return redirect(url_for("login", role="BOLSA"))
+
+    @app.route("/acesso/gestor")
+    def access_gestor():
+        return redirect(url_for("login", role="GESTOR"))
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
-        if not (admin_username and admin_password_hash):
-            if production:
-                abort(503)
-            flash("Configure ADMIN_USERNAME e ADMIN_PASSWORD_HASH para habilitar o login.", "warning")
-            return render_template("login.html")
-
-        if session.get("authenticated"):
-            return redirect(url_for("main.dashboard"))
-
+        selected_role = request.values.get("role", "").upper()
+        if selected_role and selected_role not in ROLE_CONFIG:
+            abort(400)
         if request.method == "POST":
+            role = selected_role
+            username_key, hash_key = ROLE_CONFIG.get(role, (None, None))
+            expected_user = os.environ.get(username_key) if username_key else None
+            expected_hash = os.environ.get(hash_key) if hash_key else None
             username = request.form.get("username", "")
             password = request.form.get("password", "")
-            if hmac.compare_digest(username, admin_username) and check_password_hash(admin_password_hash, password):
+            if expected_user and expected_hash and hmac.compare_digest(username, expected_user) and check_password_hash(expected_hash, password):
                 session.clear()
                 session["authenticated"] = True
                 session["username"] = username
+                session["role"] = role
                 session.permanent = True
                 destination = request.form.get("next", "")
                 parsed = urlsplit(destination)
                 if destination.startswith("/") and not destination.startswith("//") and not parsed.netloc:
                     return redirect(destination)
                 return redirect(url_for("main.dashboard"))
-            flash("Usuário ou senha inválidos.", "danger")
-
-        return render_template("login.html", next=request.args.get("next", ""))
+            flash("Usuário ou senha inválidos para este perfil.", "danger")
+        return render_template("login.html", role=selected_role, next=request.args.get("next", ""))
 
     @app.route("/logout", methods=["POST"])
     def logout():
@@ -108,7 +152,6 @@ def create_app():
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
-    # Contexto e filtros usados pelos templates existentes.
     @app.context_processor
     def inject_globals():
         from datetime import datetime
@@ -135,7 +178,6 @@ def create_app():
             return "—"
 
     init_db()
-
     from .routes.main import main_bp
     app.register_blueprint(main_bp)
     return app
