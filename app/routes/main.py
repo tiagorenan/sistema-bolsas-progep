@@ -149,7 +149,7 @@ def novo_contrato():
 
     unidades = conn.execute("SELECT * FROM unidades ORDER BY centro, nome").fetchall()
     conn.close()
-    return render_template("contrato_form.html", unidades=unidades, f=request.form if request.method == "POST" else {})
+    return render_template("contrato_form.html", unidades=unidades, modalidade=session.get("role", "ESTAGIO"), f=request.form if request.method == "POST" else {})
 
 # --- APIs PARA O JAVASCRIPT DO FORMULÁRIO ---
 
