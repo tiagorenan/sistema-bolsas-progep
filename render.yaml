@@ -15,9 +15,17 @@ services:
         generateValue: true
       - key: ORIGIN_TOKEN
         generateValue: true
-      - key: ADMIN_USERNAME
+      - key: ESTAGIO_USERNAME
         sync: false
-      - key: ADMIN_PASSWORD_HASH
+      - key: ESTAGIO_PASSWORD_HASH
+        sync: false
+      - key: BOLSA_USERNAME
+        sync: false
+      - key: BOLSA_PASSWORD_HASH
+        sync: false
+      - key: GESTOR_USERNAME
+        sync: false
+      - key: GESTOR_PASSWORD_HASH
         sync: false
       - key: DATABASE_URL
         sync: false
