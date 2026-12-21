@@ -179,8 +179,8 @@ A aplicação continua sendo servida pelo Flask (templates e arquivos estáticos
 
 ### Segurança antes de receber dados reais
 
-- Em produção, o sistema exige `SECRET_KEY`, `ORIGIN_TOKEN`, `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` e `DATABASE_URL`.
-- O login administrativo protege todas as telas e operações. A sessão usa cookies HttpOnly, Secure em produção e SameSite=Lax.
+- Em produção, o sistema exige `SECRET_KEY`, `ORIGIN_TOKEN`, `DATABASE_URL` e credenciais independentes para os três perfis: `ESTAGIO_USERNAME`/`ESTAGIO_PASSWORD_HASH`, `BOLSA_USERNAME`/`BOLSA_PASSWORD_HASH` e `GESTOR_USERNAME`/`GESTOR_PASSWORD_HASH`.
+- A autenticação separa os perfis Estágio, Bolsa PROMULTI e Gestor. Estágio e Bolsa acessam somente seus próprios registros; Gestor visualiza exclusivamente indicadores agregados, sem fichas individuais. A sessão usa cookies HttpOnly, Secure em produção e SameSite=Lax.
 - O Worker envia `X-Origin-Token` para impedir acesso direto à origem Render. Esse token deve existir apenas nos secrets do Worker e nas variáveis privadas do Render, nunca no JavaScript do navegador.
 - As rotas POST recebem proteção CSRF. Não habilite a aplicação pública sem definir as credenciais e configurar o proxy.
 - O endpoint `/healthz` é público para o health check do Render e não retorna dados pessoais.
@@ -190,14 +190,14 @@ A aplicação continua sendo servida pelo Flask (templates e arquivos estáticos
 
 1. No Render, crie um Blueprint a partir deste repositório e selecione `render.yaml`.
 2. Selecione o plano Free. O Blueprint cria apenas o Web Service; o banco PostgreSQL gratuito deve ser provisionado separadamente em um provedor com plano gratuito (por exemplo, Supabase Free).
-3. Defina `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` e `DATABASE_URL` como secrets/variáveis privadas do serviço. Não use SQLite em produção: o disco do Render Free é efêmero.
+3. Defina as seis variáveis de credenciais (`ESTAGIO_USERNAME`, `ESTAGIO_PASSWORD_HASH`, `BOLSA_USERNAME`, `BOLSA_PASSWORD_HASH`, `GESTOR_USERNAME`, `GESTOR_PASSWORD_HASH`) e `DATABASE_URL` como secrets/variáveis privadas do serviço. Não use SQLite em produção: o disco do Render Free é efêmero.
 4. Gere o hash de senha localmente (não envie a senha em chats nem a coloque no Git):
 
 ```bash
 python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('SUA_SENHA_FORTE'))"
 ```
 
-5. Guarde o hash gerado em `ADMIN_PASSWORD_HASH`. Defina `APP_ENV=production`, `SECRET_KEY`, `ORIGIN_TOKEN` e `DATABASE_URL` como variáveis secretas. O Blueprint gera valores aleatórios para `SECRET_KEY` e `ORIGIN_TOKEN`.
+5. Gere um hash independente para cada senha e guarde nos respectivos `*_PASSWORD_HASH`; configure também os três `*_USERNAME`. Defina `APP_ENV=production`, `SECRET_KEY`, `ORIGIN_TOKEN` e `DATABASE_URL` como variáveis secretas. O Blueprint gera valores aleatórios para `SECRET_KEY` e `ORIGIN_TOKEN`.
 6. O banco PostgreSQL começa vazio. Antes de usar dados reais, planeje a importação dos dados locais SQLite e valide os totais e relacionamentos. Não copie um arquivo SQLite com dados pessoais para o Git.
 
 ### Cloudflare Worker
@@ -226,3 +226,12 @@ Sem `DATABASE_URL`, o sistema continua usando SQLite local. Para desenvolvimento
 ### Dados existentes
 
 A mudança para PostgreSQL não copia automaticamente o conteúdo de `app/models/sistema.db`. Faça backup e migração controlada antes de apontar a produção para dados reais.
+
+
+### Perfis e permissões
+
+- **Estágio:** administra candidatos, convocações e contratos de Estágio; consulta a estrutura e altera somente o teto de vagas de Estágio.
+- **Bolsa PROMULTI:** administra candidatos, convocações e contratos de Bolsa; consulta a estrutura e altera somente o teto de vagas de Bolsa.
+- **Gestor:** acessa apenas o painel consolidado, com totais e ocupação por centro. Não possui rotas para consultar fichas, CPFs, documentos, dados bancários, exportações ou alterar registros.
+- O acesso de cada perfil usa usuário e hash de senha próprios, configurados em variáveis privadas do ambiente. As senhas em texto puro não devem ser armazenadas no repositório.
+- A página inicial oferece três entradas: `/acesso/estagios`, `/acesso/bolsas` e `/acesso/gestor`.
