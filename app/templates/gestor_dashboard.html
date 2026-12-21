@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Visão Gerencial – PROGEP{% endblock %}
+{% block page_title %}Visão Gerencial Consolidada{% endblock %}
+{% block content %}
+<div class="alert alert-info">Acesso somente para indicadores consolidados. Este perfil não pode abrir fichas, nomes, CPFs, documentos ou dados bancários.</div>
+<div class="row g-3 mb-4">
+{% for label, value, color in [('Estágios ativos',stats.estagios_ativos,'primary'),('Bolsas PROMULTI ativas',stats.bolsas_ativas,'warning'),('Candidatos de Estágio',stats.candidatos_estagio,'success'),('Candidatos de Bolsa',stats.candidatos_bolsa,'info'),('Contratos encerrados',stats.contratos_encerrados,'secondary'),('Unidades',stats.unidades,'dark')] %}
+<div class="col-6 col-xl-4"><div class="card h-100"><div class="card-body"><div class="text-muted small">{{ label }}</div><div class="fs-2 fw-bold text-{{ color }}">{{ value }}</div></div></div></div>
+{% endfor %}
+</div>
+<div class="row g-3 mb-4">
+<div class="col-md-6"><div class="card"><div class="card-header">Alertas por modalidade</div><div class="card-body d-flex justify-content-around text-center"><div><div class="fs-2 fw-bold">{{ stats.alertas_estagio }}</div><div class="text-muted">Estágios</div></div><div><div class="fs-2 fw-bold">{{ stats.alertas_bolsa }}</div><div class="text-muted">Bolsas</div></div></div></div></div>
+<div class="col-md-6"><div class="card"><div class="card-header">Ocupação por centro</div><div class="card-body p-0"><table class="table table-sm mb-0"><thead><tr><th>Centro</th><th>Estágios</th><th>Bolsas</th></tr></thead><tbody>
+{% for item in ocupacao %}<tr><td>{{ item.centro or '—' }}</td><td>{{ item.estagios or 0 }} / {{ item.teto_e or '∞' }}</td><td>{{ item.bolsas or 0 }} / {{ item.teto_b or '∞' }}</td></tr>{% else %}<tr><td colspan="3" class="text-center text-muted">Sem dados.</td></tr>{% endfor %}
+</tbody></table></div></div></div>
+</div>
+{% endblock %}
