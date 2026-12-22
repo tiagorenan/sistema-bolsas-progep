@@ -30,10 +30,17 @@ def dashboard():
         stats["alertas_bolsa"] = sum(1 for item in alertas if item["modalidade"] == "BOLSA")
         ocupacao = c.execute("""
             SELECT u.centro,
-              SUM(CASE WHEN ct.modalidade='ESTAGIO' AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS estagios,
-              SUM(CASE WHEN ct.modalidade='BOLSA' AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS bolsas,
-              SUM(u.teto_estagios) AS teto_e, SUM(u.teto_bolsas) AS teto_b
-            FROM unidades u LEFT JOIN contratos ct ON ct.unidade_id=u.id
+              SUM(COALESCE(ct.estagios, 0)) AS estagios,
+              SUM(COALESCE(ct.bolsas, 0)) AS bolsas,
+              SUM(COALESCE(u.teto_estagios, 0)) AS teto_e,
+              SUM(COALESCE(u.teto_bolsas, 0)) AS teto_b
+            FROM unidades u
+            LEFT JOIN (
+              SELECT unidade_id,
+                SUM(CASE WHEN modalidade='ESTAGIO' AND status='ATIVO' THEN 1 ELSE 0 END) AS estagios,
+                SUM(CASE WHEN modalidade='BOLSA' AND status='ATIVO' THEN 1 ELSE 0 END) AS bolsas
+              FROM contratos GROUP BY unidade_id
+            ) ct ON ct.unidade_id=u.id
             GROUP BY u.centro ORDER BY u.centro
         """).fetchall()
         conn.close()
@@ -107,10 +114,88 @@ def contratos():
     conn = get_conn()
     modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     status = request.args.get("status", "ATIVO")
-    q = "SELECT ct.*, cd.nome, cd.cpf, u.nome AS unidade FROM contratos ct JOIN candidatos cd ON cd.id = ct.candidato_id JOIN unidades u ON u.id = ct.unidade_id WHERE ct.modalidade = ?"
-    lista = conn.execute(q, [modalidade]).fetchall()
+    nome = request.args.get("nome", "").strip()
+    q = """SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro
+           FROM contratos ct
+           JOIN candidatos cd ON cd.id = ct.candidato_id
+           JOIN unidades u ON u.id = ct.unidade_id
+           WHERE ct.modalidade = ?"""
+    params = [modalidade]
+    if status:
+        q += " AND ct.status = ?"
+        params.append(status)
+    if nome:
+        q += " AND cd.nome LIKE ?"
+        params.append(f"%{nome}%")
+    lista = conn.execute(q + " ORDER BY cd.nome", params).fetchall()
     conn.close()
-    return render_template("contratos.html", lista=lista, modalidade=modalidade, status_sel=status)
+    return render_template("contratos.html", lista=lista, modalidade=modalidade,
+                           status_sel=status, nome_sel=nome)
+
+@main_bp.route("/contratos/<int:cid>")
+def detalhe_contrato(cid):
+    modalidade = session.get("role", "ESTAGIO")
+    conn = get_conn()
+    ct = conn.execute("""
+        SELECT ct.*, cd.nome, cd.cpf, cd.curso, cd.email, cd.contatos,
+               u.nome AS unidade, u.centro
+        FROM contratos ct
+        JOIN candidatos cd ON cd.id = ct.candidato_id
+        JOIN unidades u ON u.id = ct.unidade_id
+        WHERE ct.id=? AND ct.modalidade=?
+    """, (cid, modalidade)).fetchone()
+    if not ct:
+        conn.close()
+        abort(404)
+    frequencias = conn.execute(
+        "SELECT * FROM frequencias WHERE contrato_id=? ORDER BY mes_ref DESC", (cid,)
+    ).fetchall()
+    conn.close()
+    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias)
+
+
+@main_bp.route("/contratos/<int:cid>/declaracao/<tipo>")
+def exportar_declaracao(cid, tipo):
+    if tipo not in {"vinculo", "orientador"}:
+        abort(404)
+    modalidade = session.get("role", "ESTAGIO")
+    conn = get_conn()
+    row = conn.execute("""
+        SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro
+        FROM contratos ct
+        JOIN candidatos cd ON cd.id=ct.candidato_id
+        JOIN unidades u ON u.id=ct.unidade_id
+        WHERE ct.id=? AND ct.modalidade=?
+    """, (cid, modalidade)).fetchone()
+    conn.close()
+    if not row:
+        abort(404)
+    dados = dict(row)
+    path = (gerar_declaracao_vinculo(dados) if tipo == "vinculo"
+            else gerar_declaracao_orientador(dados))
+    return send_file(path, as_attachment=True)
+
+
+@main_bp.route("/frequencia/<int:cid>", methods=["POST"])
+def registrar_frequencia(cid):
+    modalidade = session.get("role", "ESTAGIO")
+    conn = get_conn()
+    contrato = conn.execute(
+        "SELECT id FROM contratos WHERE id=? AND modalidade=?", (cid, modalidade)
+    ).fetchone()
+    if not contrato:
+        conn.close()
+        abort(404)
+    conn.execute("""
+        INSERT INTO frequencias (contrato_id, mes_ref, status_freq, oficio)
+        VALUES (?, ?, ?, ?)
+    """, (cid, request.form.get("mes_ref", "").strip(),
+          request.form.get("status_freq", "PENDENTE"), request.form.get("oficio", "").strip()))
+    conn.commit()
+    conn.close()
+    flash("Frequência registrada.", "success")
+    return redirect(url_for("main.detalhe_contrato", cid=cid))
+
 
 # --- ROTA: NOVO CONTRATO (Lógica completa) ---
 @main_bp.route("/contratos/novo", methods=["GET", "POST"])
