@@ -6,13 +6,7 @@
 <div class="card mb-3">
   <div class="card-body">
     <form method="get" class="row g-2 align-items-end">
-      <div class="col-md-2">
-        <label class="form-label fw-semibold mb-1">Modalidade</label>
-        <select name="modalidade" class="form-select form-select-sm">
-          <option value="ESTAGIO" {% if modalidade=='ESTAGIO' %}selected{% endif %}>Estágio</option>
-          <option value="BOLSA" {% if modalidade=='BOLSA' %}selected{% endif %}>PROMULTI</option>
-        </select>
-      </div>
+      <div class="col-md-2"><label class="form-label fw-semibold mb-1">Área</label><div class="form-control form-control-sm bg-light">{{ 'Estágio' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}</div></div>
       <div class="col-md-4">
         <label class="form-label fw-semibold mb-1">Unidade de Destino</label>
         <select name="unidade_id" class="form-select form-select-sm" required>
