@@ -210,9 +210,34 @@ python -c "from werkzeug.security import generate_password_hash; print(generate_
 
 O arquivo `cloudflare/wrangler.toml` serve como ponto de partida para publicação via Wrangler. O Worker precisa ser o único caminho público de acesso à aplicação; não exponha o token ao navegador.
 
-### Desenvolvimento local
+### Desenvolvimento local (Windows)
 
-Sem `DATABASE_URL`, o sistema continua usando SQLite local. Para desenvolvimento, configure `FLASK_DEBUG=1` apenas na máquina local. Nunca reutilize a chave de desenvolvimento em produção.
+A aplicação usa SQLite local automaticamente quando `DATABASE_URL` não está definida. Para configurar os três perfis sem colocar senhas no código:
+
+```powershell
+# Na pasta raiz do repositório
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+
+# Cria .env local e solicita três senhas distintas
+python scripts/setup_local.py
+
+# Inicia a aplicação
+python run.py
+```
+
+Abra `http://127.0.0.1:5000`. A página inicial apresenta as três entradas: Estágios, Bolsas PROMULTI e Gestor. O arquivo `.env` contém credenciais locais e está no `.gitignore`; nunca o envie ao GitHub.
+
+Para validar automaticamente as telas e as permissões, execute:
+
+```powershell
+python -m compileall -q app run.py
+pytest -q
+```
+
+Os testes criam um banco SQLite temporário com registros fictícios, verificam as páginas principais, as rotas de contrato e as restrições dos três perfis. Não use dados pessoais reais nos testes. Nunca reutilize a chave local em produção.
 
 ### Limitações do plano gratuito
 
