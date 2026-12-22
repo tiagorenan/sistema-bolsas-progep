@@ -72,6 +72,23 @@
                 letter-spacing: .4px; color: #495057; }
     .btn-ufpe { background: var(--ufpe-blue); color: #fff; }
     .btn-ufpe:hover { background: #002060; color: #fff; }
+    .content-wrap { min-width: 0; }
+    @media (max-width: 767.98px) {
+      .sidebar { position: relative; width: 100%; min-height: auto; bottom: auto; }
+      .sidebar .brand { padding: .8rem 1rem; }
+      .sidebar nav { display: flex; flex-direction: row !important; flex-wrap: wrap; padding: .35rem; }
+      .sidebar .nav-section { display: none; }
+      .sidebar .nav-link { margin: 2px; padding: .45rem .6rem; font-size: .82rem; }
+      .topbar { margin-left: 0; padding: .75rem 1rem; flex-wrap: wrap; }
+      .topbar h1 { font-size: 1rem; }
+      .main { margin-left: 0; padding: 1rem .75rem; }
+      .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .card-body { min-width: 0; }
+    }
+    @media (min-width: 768px) {
+      .sidebar { width: 230px; }
+      .topbar, .main { margin-left: 230px; }
+    }
   </style>
 </head>
 <body>
@@ -134,9 +151,9 @@
   </div>
 </div>
 
-<div class="main">
+<main class="main content-wrap">
   {% block content %}{% endblock %}
-</div>
+</main>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script>
