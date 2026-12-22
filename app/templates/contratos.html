@@ -8,14 +8,11 @@
     <div class="row g-2 align-items-end">
       <div class="col-md-3">
         <div class="btn-group w-100">
-          <a href="{{ url_for('main.contratos', modalidade='ESTAGIO', status=status_sel) }}"
-             class="btn btn-sm {% if modalidade=='ESTAGIO' %}btn-ufpe{% else %}btn-outline-primary{% endif %}">
-            Estágios
-          </a>
-          <a href="{{ url_for('main.contratos', modalidade='BOLSA', status=status_sel) }}"
-             class="btn btn-sm {% if modalidade=='BOLSA' %}btn-ufpe{% else %}btn-outline-primary{% endif %}">
-            PROMULTI
-          </a>
+          {% if session.get('role') == 'ESTAGIO' %}
+          <a href="{{ url_for('main.contratos', modalidade='ESTAGIO', status=status_sel) }}" class="btn btn-sm btn-ufpe">Estágios</a>
+          {% elif session.get('role') == 'BOLSA' %}
+          <a href="{{ url_for('main.contratos', modalidade='BOLSA', status=status_sel) }}" class="btn btn-sm btn-ufpe">PROMULTI</a>
+          {% endif %}
         </div>
       </div>
       <form method="get" class="col-md-6 d-flex gap-2">

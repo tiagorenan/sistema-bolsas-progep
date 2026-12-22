@@ -27,10 +27,8 @@
             </div>
             <div class="col-md-4">
               <label class="form-label fw-semibold">Modalidade *</label>
-              <select name="modalidade" class="form-select" required>
-                <option value="ESTAGIO" {% if candidato and candidato.modalidade=='ESTAGIO' %}selected{% endif %}>Estágio</option>
-                <option value="BOLSA" {% if candidato and candidato.modalidade=='BOLSA' %}selected{% endif %}>Bolsa PROMULTI</option>
-              </select>
+              <input type="hidden" name="modalidade" value="{{ modalidade if modalidade is defined else (candidato.modalidade if candidato else 'ESTAGIO') }}">
+              <div class="form-control bg-light">{{ 'Estágio' if (modalidade if modalidade is defined else (candidato.modalidade if candidato else 'ESTAGIO')) == 'ESTAGIO' else 'Bolsa PROMULTI' }}</div>
             </div>
             <div class="col-md-4">
               <label class="form-label fw-semibold">Data de Inscrição</label>

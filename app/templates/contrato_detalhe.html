@@ -85,11 +85,11 @@
     <div class="card mb-3">
       <div class="card-header">Declarações PDF</div>
       <div class="card-body d-grid gap-2">
-        <a href="{{ url_for('exportar_declaracao', cid=ct.id, tipo='vinculo') }}"
+        <a href="{{ url_for('main.exportar_declaracao', cid=ct.id, tipo='vinculo') }}"
            class="btn btn-outline-primary btn-sm">
           <i class="bi bi-file-earmark-pdf me-1"></i>Declaração de Vínculo
         </a>
-        <a href="{{ url_for('exportar_declaracao', cid=ct.id, tipo='orientador') }}"
+        <a href="{{ url_for('main.exportar_declaracao', cid=ct.id, tipo='orientador') }}"
            class="btn btn-outline-secondary btn-sm">
           <i class="bi bi-file-earmark-pdf me-1"></i>Declaração p/ Orientador
         </a>

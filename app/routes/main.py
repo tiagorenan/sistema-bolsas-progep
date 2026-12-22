@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, abort
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, abort, session
 import os, openpyxl
 from datetime import datetime
 
@@ -14,29 +14,61 @@ main_bp = Blueprint('main', __name__)
 def dashboard():
     conn = get_conn()
     c = conn.cursor()
+    role = session.get("role", "ESTAGIO")
+
+    if role == "GESTOR":
+        stats = {
+            "estagios_ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade='ESTAGIO' AND status='ATIVO'").fetchone()[0],
+            "bolsas_ativas": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade='BOLSA' AND status='ATIVO'").fetchone()[0],
+            "candidatos_estagio": c.execute("SELECT COUNT(*) FROM candidatos WHERE modalidade='ESTAGIO'").fetchone()[0],
+            "candidatos_bolsa": c.execute("SELECT COUNT(*) FROM candidatos WHERE modalidade='BOLSA'").fetchone()[0],
+            "contratos_encerrados": c.execute("SELECT COUNT(*) FROM contratos WHERE status='ENCERRADO'").fetchone()[0],
+            "unidades": c.execute("SELECT COUNT(*) FROM unidades").fetchone()[0],
+        }
+        alertas = calcular_alertas()
+        stats["alertas_estagio"] = sum(1 for item in alertas if item["modalidade"] == "ESTAGIO")
+        stats["alertas_bolsa"] = sum(1 for item in alertas if item["modalidade"] == "BOLSA")
+        ocupacao = c.execute("""
+            SELECT u.centro,
+              SUM(COALESCE(ct.estagios, 0)) AS estagios,
+              SUM(COALESCE(ct.bolsas, 0)) AS bolsas,
+              SUM(COALESCE(u.teto_estagios, 0)) AS teto_e,
+              SUM(COALESCE(u.teto_bolsas, 0)) AS teto_b
+            FROM unidades u
+            LEFT JOIN (
+              SELECT unidade_id,
+                SUM(CASE WHEN modalidade='ESTAGIO' AND status='ATIVO' THEN 1 ELSE 0 END) AS estagios,
+                SUM(CASE WHEN modalidade='BOLSA' AND status='ATIVO' THEN 1 ELSE 0 END) AS bolsas
+              FROM contratos GROUP BY unidade_id
+            ) ct ON ct.unidade_id=u.id
+            GROUP BY u.centro ORDER BY u.centro
+        """).fetchall()
+        conn.close()
+        return render_template("gestor_dashboard.html", stats=stats, ocupacao=ocupacao)
+
+    modalidade = role if role in ("ESTAGIO", "BOLSA") else "ESTAGIO"
     stats = {
-        "estagios_ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade='ESTAGIO' AND status='ATIVO'").fetchone()[0],
-        "bolsas_ativas": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade='BOLSA' AND status='ATIVO'").fetchone()[0],
-        "candidatos": c.execute("SELECT COUNT(*) FROM candidatos").fetchone()[0],
+        "ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade=? AND status='ATIVO'", (modalidade,)).fetchone()[0],
+        "candidatos": c.execute("SELECT COUNT(*) FROM candidatos WHERE modalidade=?", (modalidade,)).fetchone()[0],
         "unidades": c.execute("SELECT COUNT(*) FROM unidades").fetchone()[0],
     }
     ocupacao = c.execute("""
         SELECT u.centro,
-               SUM(CASE WHEN ct.modalidade='ESTAGIO' AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS estagios,
-               SUM(CASE WHEN ct.modalidade='BOLSA' AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS bolsas,
-               SUM(u.teto_estagios) AS teto_e, SUM(u.teto_bolsas) AS teto_b
-        FROM unidades u LEFT JOIN contratos ct ON ct.unidade_id = u.id
+          SUM(CASE WHEN ct.modalidade=? AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS ativos,
+          SUM(CASE WHEN ?='ESTAGIO' THEN u.teto_estagios ELSE u.teto_bolsas END) AS teto
+        FROM unidades u LEFT JOIN contratos ct ON ct.unidade_id=u.id
         GROUP BY u.centro ORDER BY u.centro
-    """).fetchall()
-    alertas = calcular_alertas()
+    """, (modalidade, modalidade)).fetchall()
+    alertas = [item for item in calcular_alertas() if item["modalidade"] == modalidade]
     conn.close()
-    return render_template("dashboard.html", stats=stats, ocupacao=ocupacao, alertas=alertas)
+    return render_template("dashboard.html", stats=stats, ocupacao=ocupacao,
+                           alertas=alertas, modalidade=modalidade)
 
 # --- CANDIDATOS ---
 @main_bp.route("/candidatos")
 def candidatos():
     conn = get_conn()
-    modalidade = request.args.get("modalidade", "ESTAGIO")
+    modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     curso = request.args.get("curso", "")
     nome = request.args.get("nome", "")
     q = "SELECT cd.*, (SELECT COUNT(*) FROM convocacoes cv WHERE cv.candidato_id = cd.id) AS total_conv, (SELECT COUNT(*) FROM rejeicoes r WHERE r.candidato_id = cd.id) AS total_rej FROM candidatos cd WHERE cd.modalidade = ?"
@@ -64,7 +96,7 @@ def novo_candidato():
                   f.get("email"), f.get("contatos"), f.get("bairro_cidade"),
                   f["curso"], f.get("periodo"), f.get("modalidade_cota"),
                   f.get("campus"), f.get("disponibilidade"),
-                  f["modalidade"], f.get("data_inscricao") or datetime.now().strftime("%Y-%m-%d")))
+                  session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else f["modalidade"], f.get("data_inscricao") or datetime.now().strftime("%Y-%m-%d")))
             conn.commit()
             flash("Candidato cadastrado com sucesso!", "success")
         except Exception as e:
@@ -72,20 +104,98 @@ def novo_candidato():
             flash(f"Erro ao cadastrar: {e}", "danger")
         finally:
             conn.close()
-        return redirect(url_for("main.candidatos", modalidade=f["modalidade"]))
+        return redirect(url_for("main.candidatos"))
     
-    return render_template("candidato_form.html", candidato=None)
+    return render_template("candidato_form.html", candidato=None, modalidade=session.get("role", "ESTAGIO"))
 
 # --- CONTRATOS ---
 @main_bp.route("/contratos")
 def contratos():
     conn = get_conn()
-    modalidade = request.args.get("modalidade", "ESTAGIO")
+    modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     status = request.args.get("status", "ATIVO")
-    q = "SELECT ct.*, cd.nome, cd.cpf, u.nome AS unidade FROM contratos ct JOIN candidatos cd ON cd.id = ct.candidato_id JOIN unidades u ON u.id = ct.unidade_id WHERE ct.modalidade = ?"
-    lista = conn.execute(q, [modalidade]).fetchall()
+    nome = request.args.get("nome", "").strip()
+    q = """SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro
+           FROM contratos ct
+           JOIN candidatos cd ON cd.id = ct.candidato_id
+           JOIN unidades u ON u.id = ct.unidade_id
+           WHERE ct.modalidade = ?"""
+    params = [modalidade]
+    if status:
+        q += " AND ct.status = ?"
+        params.append(status)
+    if nome:
+        q += " AND cd.nome LIKE ?"
+        params.append(f"%{nome}%")
+    lista = conn.execute(q + " ORDER BY cd.nome", params).fetchall()
     conn.close()
-    return render_template("contratos.html", lista=lista, modalidade=modalidade, status_sel=status)
+    return render_template("contratos.html", lista=lista, modalidade=modalidade,
+                           status_sel=status, nome_sel=nome)
+
+@main_bp.route("/contratos/<int:cid>")
+def detalhe_contrato(cid):
+    modalidade = session.get("role", "ESTAGIO")
+    conn = get_conn()
+    ct = conn.execute("""
+        SELECT ct.*, cd.nome, cd.cpf, cd.curso, cd.email, cd.contatos,
+               u.nome AS unidade, u.centro
+        FROM contratos ct
+        JOIN candidatos cd ON cd.id = ct.candidato_id
+        JOIN unidades u ON u.id = ct.unidade_id
+        WHERE ct.id=? AND ct.modalidade=?
+    """, (cid, modalidade)).fetchone()
+    if not ct:
+        conn.close()
+        abort(404)
+    frequencias = conn.execute(
+        "SELECT * FROM frequencias WHERE contrato_id=? ORDER BY mes_ref DESC", (cid,)
+    ).fetchall()
+    conn.close()
+    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias)
+
+
+@main_bp.route("/contratos/<int:cid>/declaracao/<tipo>")
+def exportar_declaracao(cid, tipo):
+    if tipo not in {"vinculo", "orientador"}:
+        abort(404)
+    modalidade = session.get("role", "ESTAGIO")
+    conn = get_conn()
+    row = conn.execute("""
+        SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro
+        FROM contratos ct
+        JOIN candidatos cd ON cd.id=ct.candidato_id
+        JOIN unidades u ON u.id=ct.unidade_id
+        WHERE ct.id=? AND ct.modalidade=?
+    """, (cid, modalidade)).fetchone()
+    conn.close()
+    if not row:
+        abort(404)
+    dados = dict(row)
+    path = (gerar_declaracao_vinculo(dados) if tipo == "vinculo"
+            else gerar_declaracao_orientador(dados))
+    return send_file(path, as_attachment=True)
+
+
+@main_bp.route("/frequencia/<int:cid>", methods=["POST"])
+def registrar_frequencia(cid):
+    modalidade = session.get("role", "ESTAGIO")
+    conn = get_conn()
+    contrato = conn.execute(
+        "SELECT id FROM contratos WHERE id=? AND modalidade=?", (cid, modalidade)
+    ).fetchone()
+    if not contrato:
+        conn.close()
+        abort(404)
+    conn.execute("""
+        INSERT INTO frequencias (contrato_id, mes_ref, status_freq, oficio)
+        VALUES (?, ?, ?, ?)
+    """, (cid, request.form.get("mes_ref", "").strip(),
+          request.form.get("status_freq", "PENDENTE"), request.form.get("oficio", "").strip()))
+    conn.commit()
+    conn.close()
+    flash("Frequência registrada.", "success")
+    return redirect(url_for("main.detalhe_contrato", cid=cid))
+
 
 # --- ROTA: NOVO CONTRATO (Lógica completa) ---
 @main_bp.route("/contratos/novo", methods=["GET", "POST"])
@@ -94,11 +204,11 @@ def novo_contrato():
     if request.method == "POST":
         f = request.form
         cpf = f.get("cpf_busca", "").strip()
-        modalidade = f["modalidade"]
+        modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else f["modalidade"]
         unidade_id = int(f["unidade_id"])
         
         # 1. Verifica se o candidato existe
-        candidato = conn.execute("SELECT id FROM candidatos WHERE cpf=?", (cpf,)).fetchone()
+        candidato = conn.execute("SELECT id FROM candidatos WHERE cpf=? AND modalidade=?", (cpf, modalidade)).fetchone()
         if not candidato:
             flash("Candidato não encontrado! Cadastre-o primeiro na aba 'Candidatos'.", "danger")
         elif cpf_ativo_em_outro_setor(cpf, modalidade, unidade_id):
@@ -124,7 +234,7 @@ def novo_contrato():
 
     unidades = conn.execute("SELECT * FROM unidades ORDER BY centro, nome").fetchall()
     conn.close()
-    return render_template("contrato_form.html", unidades=unidades, f=request.form if request.method == "POST" else {})
+    return render_template("contrato_form.html", unidades=unidades, modalidade=session.get("role", "ESTAGIO"), f=request.form if request.method == "POST" else {})
 
 # --- APIs PARA O JAVASCRIPT DO FORMULÁRIO ---
 
@@ -169,31 +279,36 @@ def unidades():
 
 @main_bp.route("/unidades/editar/<int:uid>", methods=["POST"])
 def editar_unidade(uid):
+    role = session.get("role", "ESTAGIO")
     f = request.form
     conn = get_conn()
     try:
-        conn.execute("""
-            UPDATE unidades SET centro=?, nome=?, teto_estagios=?, teto_bolsas=?
-            WHERE id=?
-        """, (f["centro"].upper(), f["nome"], int(f.get("teto_estagios") or 0), int(f.get("teto_bolsas") or 0), uid))
+        if role == "ESTAGIO":
+            conn.execute("UPDATE unidades SET teto_estagios=? WHERE id=?",
+                         (int(f.get("teto_estagios") or 0), uid))
+        elif role == "BOLSA":
+            conn.execute("UPDATE unidades SET teto_bolsas=? WHERE id=?",
+                         (int(f.get("teto_bolsas") or 0), uid))
+        else:
+            abort(403)
         conn.commit()
-        flash("Unidade atualizada!", "success")
+        flash("Limite de vagas atualizado!", "success")
     except Exception as e:
         conn.rollback()
         flash(f"Erro ao atualizar: {e}", "danger")
     finally:
         conn.close()
-    return redirect(url_for('main.unidades'))
+    return redirect(url_for("main.unidades"))
 
 @main_bp.route("/convocacoes")
 def convocacoes():
     conn = get_conn()
-    mod = request.args.get("modalidade", "ESTAGIO")
+    mod = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     unidade_id = request.args.get("unidade_id")
     curso = request.args.get("curso", "")
     
     unidades = conn.execute("SELECT * FROM unidades ORDER BY centro, nome").fetchall()
-    cursos = [r[0] for r in conn.execute("SELECT DISTINCT curso FROM candidatos ORDER BY curso").fetchall()]
+    cursos = [r[0] for r in conn.execute("SELECT DISTINCT curso FROM candidatos WHERE modalidade=? ORDER BY curso", (mod,)).fetchall()]
     
     candidatos = []
     if unidade_id:
@@ -219,8 +334,8 @@ def convocacoes():
         FROM convocacoes cv 
         JOIN candidatos cd ON cd.id = cv.candidato_id 
         JOIN unidades u ON u.id = cv.unidade_id 
-        ORDER BY cv.data_envio DESC LIMIT 20
-    """).fetchall()
+        WHERE cd.modalidade=? ORDER BY cv.data_envio DESC LIMIT 20
+    """, (mod,)).fetchall()
     
     conn.close()
     return render_template("convocacoes.html", unidades=unidades, cursos=cursos, 
@@ -234,7 +349,12 @@ def registrar_convocacao():
     unidade_id = request.form.get("unidade_id")
     hoje = datetime.now().strftime("%Y-%m-%d")
     
+    modalidade = session.get("role", "ESTAGIO")
     for cid in candidato_ids:
+        candidato = conn.execute("SELECT id FROM candidatos WHERE id=? AND modalidade=?", (cid, modalidade)).fetchone()
+        if not candidato:
+            conn.close()
+            abort(403)
         conn.execute("INSERT INTO convocacoes (candidato_id, unidade_id, data_envio, status) VALUES (?,?,?,'ENVIADO')",
                      (cid, unidade_id, hoje))
     conn.commit()
@@ -248,7 +368,10 @@ def resultado_convocacao(cvid):
     f = request.form
     status = f["status"]
     
-    # Atualiza status da convocação
+    conv = conn.execute("SELECT cv.candidato_id, cv.unidade_id FROM convocacoes cv JOIN candidatos cd ON cd.id=cv.candidato_id WHERE cv.id=? AND cd.modalidade=?", (cvid, session.get("role", "ESTAGIO"))).fetchone()
+    if not conv:
+        conn.close()
+        abort(404)
     conn.execute("UPDATE convocacoes SET status=? WHERE id=?", (status, cvid))
     
     # Se rejeitado, registra na tabela de rejeições para não aparecer na fila desta unidade
@@ -264,6 +387,8 @@ def resultado_convocacao(cvid):
 
 @main_bp.route("/exportar/pagamento/<modalidade>")
 def exportar_pagamento(modalidade):
+    if session.get("role") in ("ESTAGIO", "BOLSA") and modalidade != session.get("role"):
+        abort(403)
     # Lógica simplificada para não dar erro
     flash("Exportação iniciada!", "info")
     return redirect(url_for('main.dashboard'))
@@ -271,7 +396,11 @@ def exportar_pagamento(modalidade):
 @main_bp.route("/candidatos/<int:cid>/editar", methods=["GET", "POST"])
 def editar_candidato(cid):
     conn = get_conn()
-    candidato = conn.execute("SELECT * FROM candidatos WHERE id=?", (cid,)).fetchone()
+    modalidade = session.get("role", "ESTAGIO")
+    candidato = conn.execute("SELECT * FROM candidatos WHERE id=? AND modalidade=?", (cid, modalidade)).fetchone()
+    if not candidato:
+        conn.close()
+        abort(404)
     
     if request.method == "POST":
         f = request.form
@@ -279,12 +408,12 @@ def editar_candidato(cid):
             conn.execute("""
                 UPDATE candidatos SET nome=?, cpf=?, data_nascimento=?, email=?,
                 contatos=?, bairro_cidade=?, curso=?, periodo=?, modalidade_cota=?,
-                campus=?, disponibilidade=?, modalidade=?
-                WHERE id=?
+                campus=?, disponibilidade=?
+                WHERE id=? AND modalidade=?
             """, (f["nome"], f["cpf"], f.get("data_nascimento"), f.get("email"),
                   f.get("contatos"), f.get("bairro_cidade"), f["curso"],
                   f.get("periodo"), f.get("modalidade_cota"), f.get("campus"),
-                  f.get("disponibilidade"), f["modalidade"], cid))
+                  f.get("disponibilidade"), cid, modalidade))
             conn.commit()
             flash("Candidato atualizado com sucesso!", "success")
         except Exception as e:
@@ -292,7 +421,7 @@ def editar_candidato(cid):
             flash(f"Erro ao atualizar: {e}", "danger")
         finally:
             conn.close()
-        return redirect(url_for("main.candidatos", modalidade=f["modalidade"]))
+        return redirect(url_for("main.candidatos"))
     
     conn.close()
     return render_template("candidato_form.html", candidato=candidato)
@@ -309,9 +438,9 @@ def encerrar_contrato(cid):
     try:
         conn.execute("""
             UPDATE contratos 
-            SET status='ENCERRADO', data_termino=?, motivo_termino=? 
-            WHERE id=?
-        """, (f["data_termino"], f["motivo_termino"], cid))
+            SET status='ENCERRADO', data_termino=?, motivo_termino=?
+            WHERE id=? AND modalidade=?
+        """, (f["data_termino"], f["motivo_termino"], cid, session.get("role", "ESTAGIO")))
         conn.commit()
         flash("Contrato encerrado com sucesso!", "warning")
     except Exception as e:

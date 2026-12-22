@@ -1,172 +1,175 @@
-# Sistema de Gestão de Estágios e Bolsas – PROGEP/UFPE
+# Sistema de Gestão de Estágios e Bolsas — PROGEP/UFPE
 
-Sistema web desenvolvido para a Coordenação de Provimentos e Concursos da PROGEP/UFPE,
-para controle de estagiários (Programa Institucional de Estágios Não Obrigatórios) e
-bolsistas (PROMULTI 400 / PROMULTI 572).
+Aplicação web em Python/Flask para apoiar rotinas administrativas de **Estágios Não Obrigatórios** e **Bolsas PROMULTI**, com controle de candidatos, convocações, contratos, frequência, unidades e relatórios.
 
----
+> **Versão de portfólio:** este repositório é independente da operação institucional. Use somente dados fictícios. Nunca inclua CPFs, documentos, dados bancários, credenciais ou informações pessoais reais.
 
-## Requisitos
+<p>
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
+  <img alt="Flask" src="https://img.shields.io/badge/Flask-Web%20App-black?logo=flask">
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-Local-003B57?logo=sqlite&logoColor=white">
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-Suporte-4169E1?logo=postgresql&logoColor=white">
+  <img alt="CI" src="https://github.com/tiagorenan/sistema-bolsas-progep/actions/workflows/ci.yml/badge.svg">
+</p>
 
+## Visão geral
+
+O sistema centraliza fluxos administrativos em uma aplicação web com interface responsiva. As modalidades Estágio e Bolsa PROMULTI são isoladas por perfil de acesso, enquanto o perfil Gestor recebe apenas indicadores consolidados.
+
+### Perfis e permissões
+
+| Perfil | Acesso |
+|---|---|
+| **Estágio** | Candidatos, convocações e contratos de Estágio; consulta unidades e altera somente o teto de vagas de Estágio. |
+| **Bolsa PROMULTI** | Candidatos, convocações e contratos de Bolsa; consulta unidades e altera somente o teto de vagas de Bolsa. |
+| **Gestor** | Dashboard com indicadores agregados. Não acessa fichas individuais, CPFs, documentos ou dados bancários. |
+
+Cada perfil possui usuário e hash de senha próprios, configurados no ambiente. Não há credenciais universais armazenadas no repositório.
+
+## Funcionalidades
+
+- Autenticação com entradas separadas por perfil.
+- Isolamento de dados e operações entre Estágio e Bolsa PROMULTI.
+- Cadastro, edição, filtros e importação de candidatos por XLSX.
+- Convocações por unidade, registro de resultados e histórico de rejeições.
+- Gestão de contratos ativos e encerrados, com validações de unicidade e teto de vagas.
+- Registro mensal de frequência.
+- Consulta de unidades e edição do limite permitido para cada modalidade.
+- Dashboard gerencial com dados consolidados.
+- Geração de declarações PDF e planilhas XLSX.
+- Layout responsivo para desktop e dispositivos móveis.
+
+## Tecnologias
+
+**Python · Flask · Jinja · Bootstrap 5 · SQLite · PostgreSQL (suporte de conexão) · Flask-WTF/CSRF · openpyxl · ReportLab · pytest · GitHub Actions**
+
+## Executar localmente (Windows)
+
+### Pré-requisitos
 - Python 3.10 ou superior
-- Pip
-- Navegador moderno (Chrome, Firefox, Edge)
+- Git
+- Navegador moderno
 
----
+### 1. Clonar o repositório
 
-## Instalação e Execução
+```powershell
+git clone https://github.com/tiagorenan/sistema-bolsas-progep.git
+cd sistema-bolsas-progep
+```
 
-```bash
-# 1. Entre na pasta do sistema
-cd bolsas_estagios_sistema
+### 2. Criar ambiente virtual e instalar dependências
 
-# 2. Crie um ambiente virtual (opcional, mas recomendado)
-python3 -m venv venv
-source venv/bin/activate  # No Windows: venv\Scripts\activate
-
-# 3. Instale as dependências
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+```
 
-# 4. Inicie o servidor
+### 3. Configurar os perfis locais
+
+```powershell
+python scripts/setup_local.py
+```
+
+O assistente solicita um usuário e uma senha para cada perfil (Estágio, Bolsa PROMULTI e Gestor), exige no mínimo 12 caracteres e grava os hashes no arquivo local `.env`.
+
+**As credenciais são definidas por quem instala o projeto.** Não existe senha padrão publicada. O arquivo `.env` é ignorado pelo Git e nunca deve ser compartilhado.
+
+### 4. Iniciar a aplicação
+
+```powershell
 python run.py
-
-# 5. Acesse no navegador
-# http://127.0.0.1:5000
 ```
 
-No Windows, use `python` no lugar de `python3`.
+Acesse [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
----
+## Testes automatizados
 
-## Funcionalidades Implementadas
+Com o ambiente virtual ativado:
 
-### Módulo de Candidatos
-- Cadastro manual de candidatos (Estágio ou Bolsa)
-- Filtros por modalidade, curso e nome
-- Histórico de rejeições por unidade
-- Controle de convocações por setor
-
-### Módulo de Convocações
-- Seleção de candidatos por unidade e curso
-- **Bloqueio automático** de candidatos rejeitados nessa unidade
-- Candidatos já convocados são sinalizados (sem bloqueio duplo)
-- Registro de resultado (Aprovado / Rejeitado / Desistiu)
-- Registro de rejeição com motivo, para impedir reenvio futuro ao mesmo setor
-
-### Módulo de Contratos
-- Controle de estágios e bolsas PROMULTI separados
-- **Regra de unicidade por CPF**: impede dois contratos ativos do mesmo tipo simultaneamente
-- **Controle de teto**: bloqueia novas contratações se a unidade atingiu o limite configurado
-- Encerramento de contrato com data e motivo
-- Histórico completo (ativos + encerrados)
-- Registro de frequência mensal por contrato
-
-### Módulo de Alertas (Dashboard)
-- **Vencimento próximo**: contratos com prazo nos próximos 30 dias
-- **Confirmação de renovação**: contratos com ~11 meses (1º ano)
-- **Encerramento obrigatório**: contratos com ~23 meses (prazo máximo de 2 anos)
-- Painel com estatísticas gerais (estágios ativos, bolsas ativas, candidatos, unidades)
-
-### Módulo de Unidades e Vagas
-- Cadastro de centros acadêmicos e unidades/setores
-- Configuração de teto de vagas para Estágios e Bolsas por unidade
-- Painel de ocupação com indicador visual
-
-### Módulo de Exportação
-- **Planilha de Pagamento – Estágios** (`.xlsx`): formato PROGEP com cabeçalho institucional
-- **Planilha de Pagamento – Bolsas** (`.xlsx`): formato com frequência e ofício
-- **Declaração de Vínculo** (`.pdf`): gerada por contrato, com dados puxados do banco
-- **Declaração para o Orientador** (`.pdf`): gerada por contrato
-
----
-
-## Estrutura de Arquivos
-
+```powershell
+python -m compileall -q app run.py
+pytest -q
 ```
-bolsas_estagios_sistema/
-├── run.py                  # Arquivo principal para iniciar a aplicação
-├── requirements.txt        # Dependências do projeto
-├── README.md              # Este arquivo
+
+A suíte utiliza banco temporário e registros fictícios. Verifica telas e rotas principais, endpoint de saúde, cabeçalhos de segurança, geração de PDF, frequência e restrições de acesso entre perfis.
+
+### Situação da validação
+
+- [x] Compilação Python no GitHub Actions.
+- [x] Testes automatizados aprovados no GitHub Actions.
+- [ ] Inspeção visual final em navegador desktop e celular.
+- [ ] Demonstração online publicada e testada com banco e contas fictícias.
+
+Acompanhe o [workflow de integração contínua](https://github.com/tiagorenan/sistema-bolsas-progep/actions/workflows/ci.yml) para consultar a execução mais recente.
+
+## Capturas de tela
+
+As capturas devem ser realizadas com a aplicação realmente em execução e com dados inteiramente fictícios. **As capturas reais ainda não foram incluídas neste repositório**: não usamos mockups ou imagens ilustrativas como se fossem telas do sistema.
+
+Após a conferência visual local, adicione as imagens em `docs/screenshots/` e atualize esta seção. Capturas recomendadas:
+1. Tela de autenticação com os três perfis.
+2. Dashboard de Estágio.
+3. Dashboard de Bolsa PROMULTI.
+4. Dashboard agregado do Gestor.
+5. Listagens de candidatos e contratos.
+6. Layout em viewport mobile.
+
+Antes de registrar as imagens, verifique se não há nomes, CPFs, documentos, e-mails, tokens ou outros dados pessoais/internos visíveis.
+
+## Estrutura do projeto
+
+```text
+.
 ├── app/
-│   ├── __init__.py        # Inicialização da aplicação Flask
-│   ├── models/
-│   │   └── models.py      # Banco de dados SQLite + helpers
-│   ├── routes/
-│   │   └── main.py        # Rotas e lógica da aplicação
-│   ├── static/            # Arquivos estáticos (CSS, JS, imagens)
-│   ├── templates/
-│   │   ├── base.html           # Layout base com sidebar UFPE
-│   │   ├── dashboard.html      # Painel principal
-│   │   ├── candidatos.html     # Lista e filtros de candidatos
-│   │   ├── candidato_form.html # Formulário de candidato
-│   │   ├── contratos.html      # Lista de contratos
-│   │   ├── contrato_form.html  # Novo contrato (com validação de CPF/vagas)
-│   │   ├── contrato_detalhe.html # Detalhe + declarações
-│   │   ├── unidades.html       # Gerenciamento de unidades e tetos
-│   │   └── convocacoes.html    # Fila e histórico de convocações
-│   └── utils/
-│       └── exports_module.py   # Geração de Excel e PDF
-├── config/                # Configurações da aplicação
-└── tests/                 # Testes unitários (em desenvolvimento)
+│   ├── models/          # Persistência e consultas
+│   ├── routes/          # Rotas e regras da aplicação
+│   ├── static/          # CSS, JavaScript e recursos
+│   ├── templates/       # Templates Jinja
+│   └── utils/           # Exportação de documentos
+├── cloudflare/          # Worker e configuração do proxy
+├── config/              # Configurações
+├── scripts/             # Configuração local
+├── tests/               # Testes automatizados
+├── .github/workflows/   # Integração contínua
+├── render.yaml          # Blueprint de referência
+├── requirements.txt
+└── run.py
 ```
 
----
+## Arquitetura e publicação
 
-## Tecnologias Utilizadas
+A aplicação é servida pelo Flask; os templates Jinja precisam ser renderizados no servidor e não devem ser publicados diretamente como arquivos estáticos no Cloudflare Pages.
 
-- **Flask**: Framework web Python
-- **SQLite**: Banco de dados relacional
-- **openpyxl**: Geração de planilhas Excel
-- **reportlab**: Geração de documentos PDF
-- **ttkbootstrap**: Estilos Bootstrap para interface
+O repositório contém configuração de referência para Render e um Cloudflare Worker para encaminhamento à origem. A implantação exige configurar secrets e um banco PostgreSQL persistente. O banco SQLite local não é migrado automaticamente.
 
----
+**Não há uma URL de demonstração pública ativa documentada neste README.** Os arquivos de implantação são preparação técnica, não prova de que o serviço esteja hospedado. Antes de divulgar uma demo, configure contas exclusivas para demonstração, dados fictícios, persistência e teste os três perfis.
 
-## Banco de Dados
+### Variáveis de ambiente de produção
 
-O banco de dados SQLite é criado automaticamente na primeira execução (`sistema.db`).
-Principais tabelas: `unidades`, `vagas`, `candidatos`, `contratos`, `convocacoes`, `rejeicoes`, `frequencias`.
+Configure de forma privada:
+- `APP_ENV=production`
+- `SECRET_KEY`, `ORIGIN_TOKEN`, `DATABASE_URL`
+- `ESTAGIO_USERNAME` e `ESTAGIO_PASSWORD_HASH`
+- `BOLSA_USERNAME` e `BOLSA_PASSWORD_HASH`
+- `GESTOR_USERNAME` e `GESTOR_PASSWORD_HASH`
 
----
+O Worker também precisa de `RENDER_ORIGIN` e do secret `ORIGIN_TOKEN`. Nunca grave valores reais dessas variáveis no código, README, issues ou capturas de tela.
 
-## Autor
+## Segurança e uso responsável
 
-Desenvolvido para o Extencionismo 4 - UFPE
+- Não utilize dados reais de estudantes, estagiários, bolsistas ou servidores na versão pública.
+- Não reutilize credenciais institucionais na demonstração.
+- Mantenha `.env`, bancos locais, exports e arquivos de dados fora do Git.
+- O Gestor deve permanecer restrito a indicadores agregados.
+- Uma implantação gratuita serve para demonstração e testes controlados, não para processar dados pessoais institucionais sem avaliação, infraestrutura, governança e autorização apropriadas.
 
----
+## Contexto e autoria
 
-## Banco de Dados (SQLite)
+Projeto desenvolvido no contexto de atividades relacionadas à PROGEP/UFPE, com foco na organização de rotinas de gestão de estágios e bolsas. Esta versão é independente e voltada à demonstração de desenvolvimento de software.
 
-O sistema usa SQLite (`database/sistema.db`) — sem necessidade de instalação de servidor.
-As tabelas são:
-
-| Tabela | Descrição |
-|--------|-----------|
-| `unidades` | Centros e setores com tetos de vagas |
-| `vagas` | Vagas individuais por unidade |
-| `candidatos` | Inscrições (importadas ou manuais) |
-| `contratos` | Contratos de estágio e bolsa |
-| `convocacoes` | Histórico de envios para entrevista |
-| `rejeicoes` | Rejeições por setor (impede reenvio) |
-| `frequencias` | Controle mensal de frequência |
+**Tiago Renan** · [GitHub](https://github.com/tiagorenan)
 
 ---
-
-## Observações de Uso
-
-1. **Importe as planilhas do Google Forms** pela tela de Candidatos (botão "Importar xlsx").
-   O sistema detecta automaticamente o cabeçalho e ignora duplicatas.
-
-2. **Configure as unidades primeiro** (Unidades / Vagas) antes de criar contratos.
-
-3. **Exporte as planilhas de pagamento** pelo menu lateral — elas são geradas com os dados
-   de todos os contratos ativos do mês.
-
-4. **As declarações PDF** são geradas individualmente pela tela de detalhe do contrato.
-
----
-
-## Desenvolvido por
-
-Projeto de extensão – UFPE  
-Para a Coordenação de Provimentos e Concursos – PROGEP/UFPE
+Se este projeto for útil, acompanhe o repositório e consulte o histórico de commits para conhecer sua evolução.

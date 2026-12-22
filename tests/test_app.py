@@ -1,0 +1,184 @@
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from werkzeug.security import generate_password_hash
+
+from app import create_app
+import app.models.models as models
+
+
+ROLE_KEYS = (
+    "ESTAGIO_USERNAME", "ESTAGIO_PASSWORD_HASH",
+    "BOLSA_USERNAME", "BOLSA_PASSWORD_HASH",
+    "GESTOR_USERNAME", "GESTOR_PASSWORD_HASH",
+)
+
+
+def build_app(tmp_path, monkeypatch, **environment):
+    models.DB_PATH = str(tmp_path / "test.db")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.delenv("ORIGIN_TOKEN", raising=False)
+    for key in ROLE_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    for key, value in environment.items():
+        monkeypatch.setenv(key, value)
+    app = create_app()
+    app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+    return app
+
+
+def seed_records():
+    conn = models.get_conn()
+    conn.execute(
+        "INSERT INTO unidades (centro, nome, teto_estagios, teto_bolsas) VALUES (?,?,?,?)",
+        ("CCEN", "Setor de Testes", 5, 4),
+    )
+    conn.execute(
+        """INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+           VALUES (?,?,?,?,?)""",
+        ("Candidato Estágio", "11111111111", "Computação", "ESTAGIO", "2026-01-10"),
+    )
+    conn.execute(
+        """INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+           VALUES (?,?,?,?,?)""",
+        ("Candidato Bolsa", "22222222222", "Sistemas", "BOLSA", "2026-01-11"),
+    )
+    conn.execute(
+        """INSERT INTO contratos
+           (candidato_id, unidade_id, modalidade, data_inicio, status, valor_bolsa)
+           VALUES (1,1,'ESTAGIO','2026-02-01','ATIVO',900)"""
+    )
+    conn.commit()
+    conn.close()
+
+
+def login(client, role, username, password="test-password"):
+    return client.post(
+        f"/login?role={role}",
+        data={"role": role, "username": username, "password": password},
+        follow_redirects=True,
+    )
+
+
+def test_health_endpoint_is_available(tmp_path, monkeypatch):
+    client = build_app(tmp_path, monkeypatch).test_client()
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok"}
+
+
+def test_security_headers_are_present(tmp_path, monkeypatch):
+    client = build_app(tmp_path, monkeypatch).test_client()
+    response = client.get("/healthz")
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_all_staff_screens_render_locally(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+
+    paths = [
+        "/", "/login", "/candidatos", "/candidatos/novo",
+        "/candidatos/1/editar", "/contratos", "/contratos/novo",
+        "/contratos/1", "/convocacoes", "/convocacoes?unidade_id=1",
+        "/unidades", "/api/cpf_check/11111111111/ESTAGIO",
+        "/api/vagas/1/ESTAGIO",
+    ]
+    for path in paths:
+        response = client.get(path)
+        assert response.status_code == 200, f"{path}: {response.status_code}"
+
+
+def test_contract_detail_declaration_and_attendance_work(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+
+    pdf = client.get("/contratos/1/declaracao/vinculo")
+    assert pdf.status_code == 200
+    assert pdf.mimetype == "application/pdf"
+
+    attendance = client.post(
+        "/frequencia/1",
+        data={"mes_ref": "DEZEMBRO/2026", "status_freq": "ENVIOU", "oficio": "001"},
+    )
+    assert attendance.status_code == 302
+    conn = models.get_conn()
+    row = conn.execute("SELECT status_freq FROM frequencias WHERE contrato_id=1").fetchone()
+    conn.close()
+    assert row["status_freq"] == "ENVIOU"
+
+
+def test_local_dashboard_works_with_sqlite(tmp_path, monkeypatch):
+    client = build_app(tmp_path, monkeypatch).test_client()
+    assert client.get("/").status_code == 200
+
+
+def test_estagio_user_cannot_open_bolsa_workspace(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    client = app.test_client()
+    assert client.get("/").status_code == 302
+    assert login(client, "ESTAGIO", "estagio").status_code == 200
+    assert client.get("/contratos?modalidade=BOLSA").status_code == 403
+    assert client.get("/api/vagas/1/BOLSA").status_code == 403
+    assert client.get("/contratos/1").status_code == 200
+    assert client.get("/contratos/2").status_code == 404
+
+
+def test_bolsa_user_sees_only_bolsa_candidates(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    client = app.test_client()
+    assert login(client, "BOLSA", "bolsa").status_code == 200
+    response = client.get("/candidatos")
+    assert b"Candidato Bolsa" in response.data
+    assert b"Candidato Est" not in response.data
+    assert client.get("/contratos/1").status_code == 404
+
+
+def test_manager_is_limited_to_aggregate_dashboard(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        GESTOR_USERNAME="gestor",
+        GESTOR_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    client = app.test_client()
+    assert login(client, "GESTOR", "gestor").status_code == 200
+    response = client.get("/")
+    assert b"Vis" in response.data
+    assert b"11111111111" not in response.data
+    assert b"Candidato Est" not in response.data
+    for path in ("/candidatos", "/contratos", "/unidades", "/convocacoes"):
+        assert client.get(path).status_code == 403
+
+
+def test_role_credentials_are_not_interchangeable(tmp_path, monkeypatch):
+    client = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("estagio-pass"),
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("bolsa-pass"),
+    ).test_client()
+    response = client.post(
+        "/login?role=BOLSA",
+        data={"role": "BOLSA", "username": "estagio", "password": "estagio-pass"},
+    )
+    assert b"Usu" in response.data
+    assert client.get("/").status_code == 302

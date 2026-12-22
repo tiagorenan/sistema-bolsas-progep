@@ -13,10 +13,8 @@
           <div class="row g-3 mb-3 align-items-end">
             <div class="col-md-4">
               <label class="form-label fw-semibold">Modalidade *</label>
-              <select name="modalidade" id="selModalidade" class="form-select" required>
-                <option value="ESTAGIO" {% if f.get('modalidade')=='ESTAGIO' %}selected{% endif %}>Estágio</option>
-                <option value="BOLSA" {% if f.get('modalidade')=='BOLSA' %}selected{% endif %}>Bolsa PROMULTI</option>
-              </select>
+              <input type="hidden" name="modalidade" id="selModalidade" value="{{ modalidade if modalidade is defined else f.get('modalidade', 'ESTAGIO') }}">
+              <div class="form-control bg-light">{{ 'Estágio' if (modalidade if modalidade is defined else f.get('modalidade', 'ESTAGIO')) == 'ESTAGIO' else 'Bolsa PROMULTI' }}</div>
             </div>
             <div class="col-md-5">
               <label class="form-label fw-semibold">CPF do Candidato *</label>

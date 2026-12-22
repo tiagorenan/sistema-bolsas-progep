@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: sistema-bolsas-progep
+    runtime: python
+    plan: free
+    region: ohio
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --threads 2 --timeout 120 --bind 0.0.0.0:$PORT run:app
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ORIGIN_TOKEN
+        generateValue: true
+      - key: ESTAGIO_USERNAME
+        sync: false
+      - key: ESTAGIO_PASSWORD_HASH
+        sync: false
+      - key: BOLSA_USERNAME
+        sync: false
+      - key: BOLSA_PASSWORD_HASH
+        sync: false
+      - key: GESTOR_USERNAME
+        sync: false
+      - key: GESTOR_PASSWORD_HASH
+        sync: false
+      - key: DATABASE_URL
+        sync: false
