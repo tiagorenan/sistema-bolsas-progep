@@ -6,3 +6,7 @@ instance/
 .DS_Store
 sistema.db
 app/utils/exports/
+.env
+.env.*
+!.env.example
+.venv/
