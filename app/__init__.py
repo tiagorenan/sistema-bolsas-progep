@@ -26,11 +26,10 @@ def _credentials():
 def create_app():
     app = Flask(__name__, template_folder="templates", static_folder="static")
     production = os.environ.get("APP_ENV", "").lower() == "production"
-    origin_token = os.environ.get("ORIGIN_TOKEN")
     credentials = _credentials()
 
     if production:
-        required = ["SECRET_KEY", "ORIGIN_TOKEN", "DATABASE_URL"]
+        required = ["SECRET_KEY", "DATABASE_URL"]
         for user_key, hash_key in ROLE_CONFIG.values():
             required.extend([user_key, hash_key])
         missing = [key for key in required if not os.environ.get(key)]
@@ -52,11 +51,6 @@ def create_app():
     def enforce_origin_and_role():
         if request.endpoint == "healthz":
             return None
-        if origin_token and not hmac.compare_digest(
-            request.headers.get("X-Origin-Token", ""), origin_token
-        ):
-            abort(403)
-
         public = {"healthz", "login", "logout", "static", "access_estagio", "access_bolsa", "access_gestor"}
         if request.endpoint in public:
             return None
