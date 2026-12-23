@@ -302,12 +302,12 @@ def editar_unidade(uid):
     conn = get_conn()
     try:
         if role == "ESTAGIO":
-            conn.execute("UPDATE unidades SET teto_estagios=? WHERE id=?",
-                         (max(0, int(f.get("teto_estagios") or 0)), uid))
+            cursor = conn.execute("UPDATE unidades SET teto_estagios=? WHERE id=?",
+                              (max(0, int(f.get("teto_estagios") or 0)), uid))
         else:
-            conn.execute("UPDATE unidades SET teto_bolsas=? WHERE id=?",
-                         (max(0, int(f.get("teto_bolsas") or 0)), uid))
-        if conn.execute("SELECT changes()").fetchone()[0] == 0:
+            cursor = conn.execute("UPDATE unidades SET teto_bolsas=? WHERE id=?",
+                              (max(0, int(f.get("teto_bolsas") or 0)), uid))
+        if cursor.rowcount == 0:
             raise ValueError("Unidade não encontrada.")
         conn.commit()
         flash("Limite de vagas atualizado!", "success")
