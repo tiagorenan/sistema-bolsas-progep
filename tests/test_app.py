@@ -268,7 +268,10 @@ def test_verified_email_can_reset_password(tmp_path, monkeypatch):
     verify_match = re.search(r"https://sugeb\.example(/confirmar-email/[^ ]+)", sent[-1][3])
     assert verify_match
     verify_path = verify_match.group(1)
-    assert client.get(verify_path).status_code == 200
+    verify_page = client.get(verify_path)
+    assert verify_page.status_code == 200
+    assert b"Confirmar meu e-mail" in verify_page.data
+    assert client.post(verify_path).status_code == 200
 
     client.post("/esqueci-senha", data={"email": "responsavel@example.com"})
     reset_match = re.search(r"https://sugeb\.example(/redefinir-senha/[^ ]+)", sent[-1][3])
