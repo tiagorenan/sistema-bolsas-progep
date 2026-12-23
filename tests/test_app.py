@@ -265,7 +265,7 @@ def test_verified_email_can_reset_password(tmp_path, monkeypatch):
         "current_password": "current-password",
     })
     assert sent[-1][0] == "responsavel@example.com"
-    verify_match = re.search(r"https://sugeb\.example(/confirmar-email/[^ ]+)", sent[-1][3])
+    verify_match = re.search(r"https://sugeb\.example(/confirmar-email/[^ .]+)", sent[-1][3])
     assert verify_match
     verify_path = verify_match.group(1)
     verify_page = client.get(verify_path)
@@ -274,7 +274,7 @@ def test_verified_email_can_reset_password(tmp_path, monkeypatch):
     assert client.post(verify_path).status_code == 200
 
     client.post("/esqueci-senha", data={"email": "responsavel@example.com"})
-    reset_match = re.search(r"https://sugeb\.example(/redefinir-senha/[^ ]+)", sent[-1][3])
+    reset_match = re.search(r"https://sugeb\.example(/redefinir-senha/[^ .]+)", sent[-1][3])
     assert reset_match
     reset_path = reset_match.group(1)
     assert b"Criar nova senha" in client.get(reset_path).data
