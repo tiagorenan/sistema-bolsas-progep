@@ -88,6 +88,28 @@ def init_db():
         updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )""")
 
+    # ── E-mails de contato e tokens de segurança ───────────────────────
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS usuarios_contato (
+        role               TEXT PRIMARY KEY REFERENCES usuarios_sistema(role),
+        email              TEXT UNIQUE,
+        pending_email      TEXT UNIQUE,
+        email_verified_at  TEXT,
+        updated_at         TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS tokens_recuperacao (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        role         TEXT NOT NULL REFERENCES usuarios_sistema(role),
+        purpose      TEXT NOT NULL CHECK(purpose IN ('password_reset','email_verify')),
+        token_hash   TEXT NOT NULL UNIQUE,
+        target_email TEXT,
+        created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        expires_at   TEXT NOT NULL,
+        used_at      TEXT
+    )""")
+
     # ── Unidades e vagas ──────────────────────────────────────────────
     c.execute("""
     CREATE TABLE IF NOT EXISTS unidades (
@@ -193,6 +215,10 @@ def init_db():
     if os.environ.get("DATABASE_URL"):
         c.execute("ALTER TABLE public.usuarios_sistema ENABLE ROW LEVEL SECURITY")
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.usuarios_sistema FROM anon, authenticated")
+        c.execute("ALTER TABLE public.usuarios_contato ENABLE ROW LEVEL SECURITY")
+        c.execute("REVOKE ALL PRIVILEGES ON TABLE public.usuarios_contato FROM anon, authenticated")
+        c.execute("ALTER TABLE public.tokens_recuperacao ENABLE ROW LEVEL SECURITY")
+        c.execute("REVOKE ALL PRIVILEGES ON TABLE public.tokens_recuperacao FROM anon, authenticated")
 
     conn.commit()
     conn.close()
