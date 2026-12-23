@@ -389,16 +389,19 @@ def create_app():
         conn.close()
         return render_template("redefinir_senha.html", valid=True)
 
-    @app.route("/confirmar-email/<token>")
+    @app.route("/confirmar-email/<token>", methods=["GET", "POST"])
     def confirm_email(token):
         conn = init_auth_connection()
         token_row = _valid_account_token(conn, token, "email_verify")
         if not token_row:
             conn.close()
-            return render_template("confirmar_email.html", success=False)
+            return render_template("confirmar_email.html", valid=False, success=False)
+        if request.method == "GET":
+            conn.close()
+            return render_template("confirmar_email.html", valid=True, success=False)
         now = _utc_now().isoformat()
         updated = conn.execute(
-            """UPDATE usuarios_contato SET email= pending_email, pending_email=NULL,
+            """UPDATE usuarios_contato SET email=pending_email, pending_email=NULL,
                email_verified_at=?, updated_at=CURRENT_TIMESTAMP
                WHERE role=? AND pending_email=?""",
             (now, token_row["role"], token_row["target_email"]),
@@ -407,9 +410,9 @@ def create_app():
             conn.execute("UPDATE tokens_recuperacao SET used_at=? WHERE id=?", (now, token_row["id"]))
             conn.commit()
             conn.close()
-            return render_template("confirmar_email.html", success=True)
+            return render_template("confirmar_email.html", valid=True, success=True)
         conn.close()
-        return render_template("confirmar_email.html", success=False)
+        return render_template("confirmar_email.html", valid=False, success=False)
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
