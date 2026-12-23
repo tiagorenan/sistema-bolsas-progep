@@ -483,3 +483,44 @@ def test_quota_prevents_extra_active_allocation(tmp_path, monkeypatch):
     }, follow_redirects=True)
     assert response.status_code == 200
     assert b"teto de vagas" in response.data
+
+
+def test_promulti_payroll_is_blocked_without_monthly_signed_letter_checklist(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""INSERT INTO contratos
+        (candidato_id,unidade_id,modalidade,data_inicio,status,valor_bolsa)
+        VALUES (2,1,'BOLSA','2026-01-01','ATIVO',700)""")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "BOLSA", "bolsa")
+    response = client.get("/exportar/pagamento/BOLSA?mes_ref=2026-12", follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Folha PROMULTI n" in response.data
+    assert b"sem frequ" in response.data
+
+
+def test_promulti_payroll_downloads_after_frequency_and_letter_are_recorded(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""INSERT INTO contratos
+        (candidato_id,unidade_id,modalidade,data_inicio,status,valor_bolsa)
+        VALUES (2,1,'BOLSA','2026-01-01','ATIVO',700)""")
+    contract_id = conn.execute("SELECT id FROM contratos WHERE modalidade='BOLSA'").fetchone()["id"]
+    conn.execute("""INSERT INTO frequencias (contrato_id,mes_ref,status_freq,oficio)
+        VALUES (?, '2026-12', 'ENVIOU', 'Oficio assinado - protocolo 123')""", (contract_id,))
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "BOLSA", "bolsa")
+    response = client.get("/exportar/pagamento/BOLSA?mes_ref=2026-12")
+    assert response.status_code == 200
+    assert response.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert response.headers.get("Content-Disposition", "").endswith('folha_promulti_2026-12.xlsx"')
