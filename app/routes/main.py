@@ -479,7 +479,7 @@ def exportar_pagamento(modalidade):
     if role in ("ESTAGIO", "BOLSA") and modalidade != role:
         abort(403)
 
-    mes_ref = request.args.get("mes_ref", "").strip()
+    mes_ref = request.args.get("mes_ref", request.args.get("mes", "")).strip()
     if not re.fullmatch(r"\\d{4}-\\d{2}", mes_ref):
         flash("Informe a competência no formato AAAA-MM para gerar a folha.", "danger")
         return redirect(url_for("main.dashboard"))
