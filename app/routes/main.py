@@ -213,6 +213,8 @@ def novo_contrato():
             flash("Candidato não encontrado! Cadastre-o primeiro na aba 'Candidatos'.", "danger")
         elif cpf_ativo_em_outro_setor(cpf, modalidade, unidade_id):
             flash("Erro: Este CPF já possui um contrato ATIVO.", "danger")
+        elif vagas_disponiveis(unidade_id, modalidade) <= 0:
+            flash("Esta unidade atingiu o teto de vagas da modalidade. A alocação foi bloqueada.", "danger")
         else:
             try:
                 conn.execute("""
@@ -381,7 +383,7 @@ def convocacoes():
     cursos = [r[0] for r in conn.execute("SELECT DISTINCT curso FROM candidatos WHERE modalidade=? ORDER BY curso", (mod,)).fetchall()]
     
     candidatos = []
-    if unidade_id:
+    if unidade_id and (mod != "BOLSA" or curso):
         # Fila inteligente: Prioriza Cotas, depois data de inscrição
         q = """
             SELECT c.*,
