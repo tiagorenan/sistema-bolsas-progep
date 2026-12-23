@@ -16,12 +16,6 @@ ROLE_CONFIG = {
 }
 
 
-def _credentials():
-    return {
-        role: (os.environ.get(user_key), os.environ.get(hash_key))
-        for role, (user_key, hash_key) in ROLE_CONFIG.items()
-    }
-
 
 def init_auth_connection():
     from .models.models import get_conn
