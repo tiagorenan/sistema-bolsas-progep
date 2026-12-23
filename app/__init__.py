@@ -126,7 +126,7 @@ def _public_link(endpoint, **values):
     base_url = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
     if not base_url and os.environ.get("APP_ENV", "").lower() != "production":
         base_url = request.url_root.rstrip("/")
-    if not base_url:
+    if not base_url or (os.environ.get("APP_ENV", "").lower() == "production" and not base_url.startswith("https://")):
         return None
     return base_url + url_for(endpoint, **values)
 
@@ -282,8 +282,16 @@ def create_app():
                                 (role, new_email or None),
                             )
                             if new_email:
-                                raw_token = _new_account_token(conn, role, "email_verify", new_email)
-                                verification_link = _public_link("confirm_email", token=raw_token)
+                                recent_verifications = conn.execute(
+                                    """SELECT COUNT(*) FROM tokens_recuperacao
+                                       WHERE role=? AND purpose='email_verify' AND created_at >= ?""",
+                                    (role, (_utc_now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")),
+                                ).fetchone()[0]
+                                if recent_verifications < 5:
+                                    raw_token = _new_account_token(conn, role, "email_verify", new_email)
+                                    verification_link = _public_link("confirm_email", token=raw_token)
+                                else:
+                                    verification_link = None
                             else:
                                 verification_link = None
                         else:
