@@ -252,50 +252,120 @@ def api_vagas_check(unidade_id, modalidade):
 # --- ESTRUTURA E OUTROS ---
 @main_bp.route("/unidades", methods=["GET", "POST"])
 def unidades():
+    role = session.get("role", "ESTAGIO")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
     conn = get_conn()
     if request.method == "POST":
         f = request.form
+        centro = f.get("centro", "").strip().upper()
+        nome = f.get("nome", "").strip()
         try:
+            if not centro or not nome:
+                raise ValueError("Informe o centro e o nome do departamento/unidade.")
+            teto = max(0, int(f.get("teto_modalidade") or 0))
+            teto_estagios = teto if role == "ESTAGIO" else 0
+            teto_bolsas = teto if role == "BOLSA" else 0
             conn.execute("""
-                INSERT INTO unidades (centro, nome, teto_estagios, teto_bolsas) 
+                INSERT INTO unidades (centro, nome, teto_estagios, teto_bolsas)
                 VALUES (?,?,?,?)
-            """, (f["centro"].upper(), f["nome"], int(f.get("teto_estagios") or 0), int(f.get("teto_bolsas") or 0)))
+            """, (centro, nome, teto_estagios, teto_bolsas))
             conn.commit()
-            flash("Unidade cadastrada com sucesso!", "success")
-        except Exception as e:
+            flash("Departamento/unidade cadastrado com sucesso!", "success")
+        except ValueError as e:
             conn.rollback()
-            flash(f"Erro ao cadastrar: {e}", "danger")
+            flash(str(e), "danger")
+        except Exception:
+            conn.rollback()
+            flash("Não foi possível cadastrar. Verifique se já existe uma unidade com esse nome no centro.", "danger")
 
-    # Busca lista com contagem de contratos ativos para as badges coloridas
     lista = conn.execute("""
-        SELECT u.*, 
+        SELECT u.*,
         (SELECT COUNT(*) FROM contratos ct WHERE ct.unidade_id=u.id AND ct.modalidade='ESTAGIO' AND ct.status='ATIVO') AS estagios_ativos,
         (SELECT COUNT(*) FROM contratos ct WHERE ct.unidade_id=u.id AND ct.modalidade='BOLSA' AND ct.status='ATIVO') AS bolsas_ativas
-        FROM unidades u 
-        ORDER BY u.centro, u.nome
+        FROM unidades u ORDER BY u.centro, u.nome
     """).fetchall()
+    vagas = conn.execute("""
+        SELECT v.*, u.centro, u.nome AS unidade_nome
+        FROM vagas v JOIN unidades u ON u.id=v.unidade_id
+        WHERE v.modalidade=? ORDER BY u.centro, u.nome, v.id DESC
+    """, (role,)).fetchall()
     conn.close()
-    return render_template("unidades.html", lista=lista)
+    return render_template("unidades.html", lista=lista, vagas=vagas, modalidade=role)
 
 @main_bp.route("/unidades/editar/<int:uid>", methods=["POST"])
 def editar_unidade(uid):
-    role = session.get("role", "ESTAGIO")
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
     f = request.form
     conn = get_conn()
     try:
         if role == "ESTAGIO":
             conn.execute("UPDATE unidades SET teto_estagios=? WHERE id=?",
-                         (int(f.get("teto_estagios") or 0), uid))
-        elif role == "BOLSA":
-            conn.execute("UPDATE unidades SET teto_bolsas=? WHERE id=?",
-                         (int(f.get("teto_bolsas") or 0), uid))
+                         (max(0, int(f.get("teto_estagios") or 0)), uid))
         else:
-            abort(403)
+            conn.execute("UPDATE unidades SET teto_bolsas=? WHERE id=?",
+                         (max(0, int(f.get("teto_bolsas") or 0)), uid))
+        if conn.execute("SELECT changes()").fetchone()[0] == 0:
+            raise ValueError("Unidade não encontrada.")
         conn.commit()
         flash("Limite de vagas atualizado!", "success")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível atualizar o limite informado.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.unidades"))
+
+@main_bp.route("/vagas/novo", methods=["POST"])
+def nova_vaga():
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    unidade_id = request.form.get("unidade_id", type=int)
+    descricao = request.form.get("descricao", "").strip()
+    conn = get_conn()
+    try:
+        unidade = conn.execute("SELECT id FROM unidades WHERE id=?", (unidade_id,)).fetchone()
+        if not unidade:
+            raise ValueError("Selecione um departamento/unidade válido.")
+        conn.execute("""
+            INSERT INTO vagas (unidade_id, modalidade, status, descricao)
+            VALUES (?, ?, 'ABERTA', ?)
+        """, (unidade_id, role, descricao or None))
+        conn.commit()
+        flash("Vaga criada com status Aberta.", "success")
     except Exception as e:
         conn.rollback()
-        flash(f"Erro ao atualizar: {e}", "danger")
+        flash(str(e) if isinstance(e, ValueError) else "Não foi possível criar a vaga.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.unidades"))
+
+@main_bp.route("/vagas/<int:vid>/editar", methods=["POST"])
+def editar_vaga(vid):
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    status = request.form.get("status", "")
+    descricao = request.form.get("descricao", "").strip()
+    if status not in ("ABERTA", "EM_SELECAO", "OCUPADA"):
+        abort(400)
+    conn = get_conn()
+    try:
+        cursor = conn.execute("""
+            UPDATE vagas SET status=?, descricao=?
+            WHERE id=? AND modalidade=?
+        """, (status, descricao or None, vid, role))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            abort(404)
+        conn.commit()
+        flash("Vaga atualizada com sucesso.", "success")
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
     return redirect(url_for("main.unidades"))
