@@ -28,11 +28,11 @@
           </div>
           <div class="mb-3">
             <label class="form-label" for="email">E-mail para recuperação</label>
-            <input class="form-control" id="email" name="email" type="email" value="{{ user.email or user.pending_email or '' }}" maxlength="254" autocomplete="email" placeholder="voce@exemplo.com">
-            {% if user.email %}
+            <input class="form-control" id="email" name="email" type="email" value="{{ user.pending_email or user.email or '' }}" maxlength="254" autocomplete="email" placeholder="voce@exemplo.com">
+            {% if user.pending_email %}
+              <div class="form-text text-warning">Aguardando confirmação de {{ user.pending_email }}. O e-mail anterior continua válido até a confirmação.</div>
+            {% elif user.email %}
               <div class="form-text text-success"><i class="bi bi-patch-check-fill me-1"></i>E-mail confirmado: {{ user.email }}</div>
-            {% elif user.pending_email %}
-              <div class="form-text text-warning">Aguardando confirmação de {{ user.pending_email }}.</div>
             {% else %}
               <div class="form-text">Confirme o endereço pelo link enviado para habilitar a recuperação de senha.</div>
             {% endif %}
