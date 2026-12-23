@@ -24,11 +24,12 @@ O sistema centraliza fluxos administrativos em uma aplicação web com interface
 | **Bolsa PROMULTI** | Candidatos, convocações e contratos de Bolsa; consulta unidades e altera somente o teto de vagas de Bolsa. |
 | **Gestor** | Dashboard com indicadores agregados. Não acessa fichas individuais, CPFs, documentos ou dados bancários. |
 
-Cada perfil possui usuário e hash de senha próprios, configurados no ambiente. Não há credenciais universais armazenadas no repositório.
+Cada perfil possui uma conta independente armazenada no PostgreSQL (ou SQLite no desenvolvimento local). O primeiro início importa as contas legadas das variáveis privadas de ambiente; depois disso, nome de exibição, usuário e hash da senha são administrados pela seção **Meu perfil**. Cada responsável altera somente a própria conta, sem poder trocar o próprio nível de acesso.
 
 ## Funcionalidades
 
-- Autenticação com entradas separadas por perfil.
+- Autenticação com entradas separadas por perfil e contas persistidas no banco de dados.
+- Área **Meu perfil** para atualizar nome de exibição, usuário e senha, mediante confirmação da senha atual.
 - Isolamento de dados e operações entre Estágio e Bolsa PROMULTI.
 - Cadastro, edição, filtros e importação de candidatos por XLSX.
 - Convocações por unidade, registro de resultados e histórico de rejeições.
@@ -72,7 +73,7 @@ pip install -r requirements.txt
 python scripts/setup_local.py
 ```
 
-O assistente solicita um usuário e uma senha para cada perfil (Estágio, Bolsa PROMULTI e Gestor), exige no mínimo 12 caracteres e grava os hashes no arquivo local `.env`.
+O assistente solicita um usuário e uma senha para cada perfil (Estágio, Bolsa PROMULTI e Gestor), exige no mínimo 12 caracteres e grava os hashes no arquivo local `.env`. Na primeira inicialização, essas contas são importadas para a tabela `usuarios_sistema`; as alterações posteriores são salvas no banco de dados.
 
 **As credenciais são definidas por quem instala o projeto.** Não existe senha padrão publicada. O arquivo `.env` é ignorado pelo Git e nunca deve ser compartilhado.
 
