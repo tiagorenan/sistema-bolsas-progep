@@ -1,10 +1,12 @@
 from pathlib import Path
+import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from werkzeug.security import generate_password_hash
 
+import app as app_module
 from app import create_app
 import app.models.models as models
 
@@ -238,3 +240,54 @@ def test_profile_requires_current_password_and_preserves_role(tmp_path, monkeypa
     conn.close()
     assert row["role"] == "BOLSA"
     assert row["display_name"] == "bolsa"
+
+
+
+def test_verified_email_can_reset_password(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("current-password"),
+        PUBLIC_BASE_URL="https://sugeb.example",
+    )
+    sent = []
+    monkeypatch.setattr(
+        app_module, "_send_account_email",
+        lambda to, subject, html_body, text_body: sent.append((to, subject, html_body, text_body)) or True,
+    )
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio", "current-password")
+
+    client.post("/perfil", data={
+        "display_name": "Responsável Estágio",
+        "username": "estagio",
+        "email": "responsavel@example.com",
+        "current_password": "current-password",
+    })
+    assert sent[-1][0] == "responsavel@example.com"
+    verify_match = re.search(r"https://sugeb\.example(/confirmar-email/[^ .]+)", sent[-1][3])
+    assert verify_match
+    verify_path = verify_match.group(1)
+    verify_page = client.get(verify_path)
+    assert verify_page.status_code == 200
+    assert b"Confirmar meu e-mail" in verify_page.data
+    assert client.post(verify_path).status_code == 200
+
+    client.post("/esqueci-senha", data={"email": "responsavel@example.com"})
+    reset_match = re.search(r"https://sugeb\.example(/redefinir-senha/[^ .]+)", sent[-1][3])
+    assert reset_match
+    reset_path = reset_match.group(1)
+    assert b"Criar nova senha" in client.get(reset_path).data
+
+    changed = client.post(reset_path, data={
+        "new_password": "senha-nova-segura-2026",
+        "confirm_password": "senha-nova-segura-2026",
+    })
+    assert changed.status_code == 302
+    login_response = client.post("/login?role=ESTAGIO", data={
+        "role": "ESTAGIO",
+        "username": "estagio",
+        "password": "senha-nova-segura-2026",
+    })
+    assert login_response.status_code == 302
+    assert b"Link inv" in client.get(reset_path).data

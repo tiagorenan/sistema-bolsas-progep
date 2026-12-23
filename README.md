@@ -155,6 +155,12 @@ Configure de forma privada:
 - `ESTAGIO_USERNAME` e `ESTAGIO_PASSWORD_HASH`
 - `BOLSA_USERNAME` e `BOLSA_PASSWORD_HASH`
 - `GESTOR_USERNAME` e `GESTOR_PASSWORD_HASH`
+- `RESEND_API_KEY`: chave de envio transacional do Resend (somente no Render).
+- `MAIL_FROM`: remetente autorizado no Resend.
+- `PUBLIC_BASE_URL`: URL pública HTTPS do sistema, por exemplo `https://sistema-sugeb-demo.onrender.com`.
+
+A recuperação de senha utiliza um e-mail previamente confirmado em Meu perfil. Os links são de uso único e expiram em 30 minutos. O Resend possui plano gratuito com limites de envio; para enviar a destinatários externos, configure e verifique um domínio de envio. Nunca grave a chave do Resend no repositório.
+
 
 O Worker também precisa de `RENDER_ORIGIN` e do secret `ORIGIN_TOKEN`. Nunca grave valores reais dessas variáveis no código, README, issues ou capturas de tela.
 
