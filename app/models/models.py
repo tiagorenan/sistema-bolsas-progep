@@ -77,6 +77,17 @@ def init_db():
     conn = get_conn()
     c = conn.cursor()
 
+    # ── Contas de acesso do sistema ────────────────────────────────────
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS usuarios_sistema (
+        role          TEXT PRIMARY KEY CHECK(role IN ('ESTAGIO','BOLSA','GESTOR')),
+        username      TEXT NOT NULL UNIQUE,
+        display_name  TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+
     # ── Unidades e vagas ──────────────────────────────────────────────
     c.execute("""
     CREATE TABLE IF NOT EXISTS unidades (
