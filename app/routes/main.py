@@ -381,7 +381,7 @@ def convocacoes():
     cursos = [r[0] for r in conn.execute("SELECT DISTINCT curso FROM candidatos WHERE modalidade=? ORDER BY curso", (mod,)).fetchall()]
     
     candidatos = []
-    if unidade_id:
+    if unidade_id and (mod != "BOLSA" or curso):
         # Fila inteligente: Prioriza Cotas, depois data de inscrição
         q = """
             SELECT c.*,
