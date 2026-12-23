@@ -237,7 +237,7 @@ def create_app():
                 flash("A senha atual não confere.", "danger")
             elif not new_username or not display_name:
                 flash("Preencha o nome e o usuário de acesso.", "danger")
-            elif new_email and not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", new_email):
+            elif new_email and not re.fullmatch(r"[^@\s]+@[^\s@]+\.[^\s@]+", new_email):
                 flash("Informe um endereço de e-mail válido.", "danger")
             elif new_password and len(new_password) < 10:
                 flash("A nova senha deve ter pelo menos 10 caracteres.", "danger")
