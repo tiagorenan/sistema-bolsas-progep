@@ -531,15 +531,15 @@ def importar_candidatos():
         return "".join(ch for ch in value.lower() if ch.isalnum())
 
     aliases = {
-        "nome": {"nome", "nomecompleto", "nomedocandidato", "nomecompletoestudante"},
-        "cpf": {"cpf", "numerodocpf"},
+        "nome": {"nome", "nomecompleto", "nomedocandidato", "nomecompletoestudante", "qualoseunomecompleto", "nomedoestudante"},
+        "cpf": {"cpf", "numerodocpf", "qualoseucpf", "informeocpf"},
         "data_nascimento": {"datadenascimento", "nascimento"},
         "email": {"email", "enderecoemail"},
         "contatos": {"telefone", "celular", "whatsapp", "telefonecontato", "contato"},
-        "bairro_cidade": {"bairro", "cidade", "localderesidencia"},
-        "curso": {"curso", "cursodegraduacao", "graduacao"},
+        "bairro_cidade": {"bairro", "cidade", "bairrocidade", "bairroecidade", "localderesidencia"},
+        "curso": {"curso", "cursodegraduacao", "graduacao", "qualoseucurso", "qualcurso"},
         "periodo": {"periodo", "semestre", "periodoatual"},
-        "modalidade_cota": {"modalidadeconcorrencia", "cota", "modalidadedecota", "tipodecota"},
+        "modalidade_cota": {"modalidadeconcorrencia", "cota", "modalidadedecota", "tipodecota", "qualmodalidadedeconcorrencia", "qualasuamodalidadedeconcorrencia"},
         "campus": {"campus", "unidadeacademica"},
         "disponibilidade": {"disponibilidade", "disponibilidadedehorario", "turno"},
         "data_inscricao": {"carimbodedatahora", "carimbodedataehora", "datadeinscricao", "dataehoradeinscricao", "timestamp"},
