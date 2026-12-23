@@ -20,8 +20,8 @@ O sistema centraliza fluxos administrativos em uma aplicação web com interface
 
 | Perfil | Acesso |
 |---|---|
-| **Estágio** | Candidatos, convocações e contratos de Estágio; consulta unidades e altera somente o teto de vagas de Estágio. |
-| **Bolsa PROMULTI** | Candidatos, convocações e contratos de Bolsa; consulta unidades e altera somente o teto de vagas de Bolsa. |
+| **Estágio** | Candidatos, convocações e contratos de Estágio; cadastra centros/departamentos, cria e atualiza vagas de Estágio e altera somente o teto da sua modalidade. |
+| **Bolsa PROMULTI** | Candidatos, convocações e contratos de Bolsa; cadastra centros/departamentos, cria e atualiza vagas PROMULTI e altera somente o teto da sua modalidade. |
 | **Gestor** | Dashboard com indicadores agregados. Não acessa fichas individuais, CPFs, documentos ou dados bancários. |
 
 Cada perfil possui uma conta independente armazenada no PostgreSQL (ou SQLite no desenvolvimento local). O primeiro início importa as contas legadas das variáveis privadas de ambiente; depois disso, nome de exibição, usuário e hash da senha são administrados pela seção **Meu perfil**. Cada responsável altera somente a própria conta, sem poder trocar o próprio nível de acesso.
@@ -35,7 +35,7 @@ Cada perfil possui uma conta independente armazenada no PostgreSQL (ou SQLite no
 - Convocações por unidade, registro de resultados e histórico de rejeições.
 - Gestão de contratos ativos e encerrados, com validações de unicidade e teto de vagas.
 - Registro mensal de frequência.
-- Consulta de unidades e edição do limite permitido para cada modalidade.
+- Cadastro de centros/departamentos, definição de teto por modalidade, criação de vagas e atualização dos status (Aberta, Em seleção e Ocupada), com isolamento entre Estágio e Bolsa.
 - Dashboard gerencial com dados consolidados.
 - Geração de declarações PDF e planilhas XLSX.
 - Layout responsivo para desktop e dispositivos móveis.
