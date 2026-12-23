@@ -506,10 +506,8 @@ def create_app():
     @app.context_processor
     def inject_globals():
         from datetime import datetime
-        meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
-                 "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"]
         hoje = datetime.now()
-        return dict(now_mes=f"{meses[hoje.month - 1]}/{hoje.year}")
+        return dict(now_mes=hoje.strftime("%Y-%m"))
 
     @app.template_filter("fmt_date")
     def fmt_date(value):
