@@ -329,3 +329,55 @@ def test_account_email_uses_authenticated_smtp_when_resend_not_configured(monkey
     assert sent["connection"] == ("smtp.gmail.com", 465, 12)
     assert sent["login"] == ("demo.sender@gmail.com", "test-app-password")
     assert sent["message"]["To"] == "recipient@example.com"
+
+
+def test_staff_can_create_department_and_vacancy(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    response = client.post("/unidades", data={
+        "centro": "cin", "nome": "Departamento de Testes", "teto_modalidade": "3"
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    conn = models.get_conn()
+    unit = conn.execute("SELECT * FROM unidades WHERE nome=?", ("Departamento de Testes",)).fetchone()
+    assert unit["centro"] == "CIN" and unit["teto_estagios"] == 3
+    conn.close()
+    response = client.post("/vagas/novo", data={
+        "unidade_id": str(unit["id"]), "descricao": "Vaga de demonstração"
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    conn = models.get_conn()
+    vacancy = conn.execute("SELECT * FROM vagas WHERE unidade_id=?", (unit["id"],)).fetchone()
+    assert vacancy["modalidade"] == "ESTAGIO" and vacancy["status"] == "ABERTA"
+    conn.close()
+    response = client.post(f"/vagas/{vacancy['id']}/editar", data={
+        "status": "EM_SELECAO", "descricao": "Vaga em triagem"
+    })
+    assert response.status_code == 302
+    conn = models.get_conn()
+    updated = conn.execute("SELECT status FROM vagas WHERE id=?", (vacancy["id"],)).fetchone()
+    assert updated["status"] == "EM_SELECAO"
+    conn.close()
+
+
+def test_bolsa_user_cannot_update_estagio_vacancy(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("INSERT INTO vagas (unidade_id, modalidade, status) VALUES (1,'ESTAGIO','ABERTA')")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "BOLSA", "bolsa")
+    assert client.post("/vagas/1/editar", data={
+        "status": "OCUPADA", "descricao": "Alteração indevida"
+    }).status_code == 404
+    conn = models.get_conn()
+    row = conn.execute("SELECT status FROM vagas WHERE id=1").fetchone()
+    assert row["status"] == "ABERTA"
+    conn.close()
