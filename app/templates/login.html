@@ -34,6 +34,7 @@ body:before,body:after{content:"";position:fixed;border-radius:50%;pointer-event
 <div class="mb-3"><label class="form-label" for="username">Usuário</label><input class="form-control" id="username" name="username" autocomplete="username" placeholder="Digite seu usuário" required autofocus></div>
 <div class="mb-4"><label class="form-label" for="password">Senha</label><input class="form-control" id="password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" required></div>
 <button class="btn btn-login w-100" type="submit">Acessar <i class="bi bi-arrow-right ms-1"></i></button></form>
+<a class="back-link d-inline-block mt-3" href="{{ url_for('forgot_password') }}">Esqueci minha senha</a>
 <a class="back-link mt-4" href="{{ url_for('login') }}"><i class="bi bi-arrow-left me-1"></i>Voltar à seleção de perfil</a>
 {% endif %}
 </section></main></body></html>
