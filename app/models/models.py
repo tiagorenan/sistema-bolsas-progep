@@ -226,40 +226,65 @@ def init_db():
 
 # ── Helpers ───────────────────────────────────────────────────────────
 
+def _adicionar_meses(data_base: date, quantidade: int) -> date:
+    """Soma meses de calendário, limitando o dia ao último dia do mês destino."""
+    import calendar
+    indice = data_base.month - 1 + quantidade
+    ano = data_base.year + indice // 12
+    mes = indice % 12 + 1
+    dia = min(data_base.day, calendar.monthrange(ano, mes)[1])
+    return date(ano, mes, dia)
+
+
 def calcular_alertas():
-    """Retorna contratos que precisam de alerta de renovação ou encerramento."""
+    """Retorna alertas legais calculados por meses de calendário, não por blocos de 30 dias."""
     conn = get_conn()
     c = conn.cursor()
     hoje = date.today()
     alertas = []
 
-    rows = c.execute("""
-        SELECT ct.id, cd.nome, cd.cpf, u.nome AS unidade, ct.data_inicio,
-               ct.data_fim, ct.modalidade, ct.status, ct.renovacao
-        FROM contratos ct
-        JOIN candidatos cd ON cd.id = ct.candidato_id
-        JOIN unidades u    ON u.id  = ct.unidade_id
-        WHERE ct.status = 'ATIVO'
-    """).fetchall()
+    try:
+        rows = c.execute("""
+            SELECT ct.id, cd.nome, cd.cpf, u.nome AS unidade, ct.data_inicio,
+                   ct.data_fim, ct.modalidade, ct.status, ct.renovacao
+            FROM contratos ct
+            JOIN candidatos cd ON cd.id = ct.candidato_id
+            JOIN unidades u ON u.id = ct.unidade_id
+            WHERE ct.status = 'ATIVO'
+        """).fetchall()
 
-    for r in rows:
-        inicio = datetime.strptime(r["data_inicio"], "%Y-%m-%d").date()
-        meses  = (hoje - inicio).days // 30
+        for row in rows:
+            registro = dict(row)
+            try:
+                inicio = datetime.strptime(registro["data_inicio"], "%Y-%m-%d").date()
+            except (TypeError, ValueError):
+                # Não inventa uma data legal se o cadastro estiver inconsistente.
+                continue
 
-        # 30 dias antes do encerramento
-        if r["data_fim"]:
-            fim = datetime.strptime(r["data_fim"], "%Y-%m-%d").date()
-            dias_restantes = (fim - hoje).days
-            if 0 <= dias_restantes <= 30:
-                alertas.append({**dict(r), "tipo": "VENCIMENTO_PROXIMO",
-                                 "dias_restantes": dias_restantes})
+            marco_11 = _adicionar_meses(inicio, 11)
+            marco_23 = _adicionar_meses(inicio, 23)
+            meses = max(0, (hoje.year - inicio.year) * 12 + hoje.month - inicio.month)
+            if hoje < _adicionar_meses(inicio, meses):
+                meses -= 1
 
-        if meses >= 23:
-            alertas.append({**dict(r), "tipo": "ENCERRAMENTO_OBRIGATORIO", "meses": meses})
-        elif meses >= 11 and r["renovacao"] == "NAO":
-            alertas.append({**dict(r), "tipo": "CONFIRMAR_RENOVACAO", "meses": meses})
+            if registro["data_fim"]:
+                try:
+                    fim = datetime.strptime(registro["data_fim"], "%Y-%m-%d").date()
+                    dias_restantes = (fim - hoje).days
+                    if 0 <= dias_restantes <= 30:
+                        alertas.append({**registro, "tipo": "VENCIMENTO_PROXIMO",
+                                        "dias_restantes": dias_restantes})
+                except (TypeError, ValueError):
+                    pass
 
-    conn.close()
+            if hoje >= marco_23:
+                alertas.append({**registro, "tipo": "ENCERRAMENTO_OBRIGATORIO",
+                                "meses": meses, "data_marco": marco_23.isoformat()})
+            elif hoje >= marco_11 and registro["renovacao"] != "SIM":
+                alertas.append({**registro, "tipo": "CONFIRMAR_RENOVACAO",
+                                "meses": meses, "data_marco": marco_11.isoformat()})
+    finally:
+        conn.close()
     return alertas
 
 
