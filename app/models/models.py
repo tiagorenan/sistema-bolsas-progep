@@ -272,9 +272,7 @@ def cpf_ativo_em_outro_setor(cpf: str, modalidade: str, unidade_id: int | None =
         WHERE cd.cpf = ? AND ct.modalidade = ? AND ct.status = 'ATIVO'
     """
     params = [cpf, modalidade]
-    if unidade_id:
-        q += " AND ct.unidade_id != ?"
-        params.append(unidade_id)
+    # A regra institucional impede qualquer segundo contrato ativo do mesmo CPF na modalidade, inclusive na mesma unidade.
     result = c.execute(q, params).fetchone()
     conn.close()
     return result is not None
