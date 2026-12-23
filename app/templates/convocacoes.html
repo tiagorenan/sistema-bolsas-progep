@@ -20,8 +20,8 @@
       </div>
       <div class="col-md-3">
         <label class="form-label fw-semibold mb-1">Curso</label>
-        <select name="curso" class="form-select form-select-sm">
-          <option value="">Todos</option>
+        <select name="curso" class="form-select form-select-sm" {% if modalidade == "BOLSA" %}required{% endif %}>
+          {% if modalidade == "BOLSA" %}<option value="">Selecione o curso para sugerir os 2 primeiros</option>{% else %}<option value="">Todos</option>{% endif %}
           {% for c in cursos %}
           <option value="{{ c }}" {% if c==curso_sel %}selected{% endif %}>{{ c }}</option>
           {% endfor %}
