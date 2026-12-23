@@ -1,20 +1,143 @@
 {% extends "base.html" %}
-{% block title %}Unidades – PROGEP{% endblock %}
-{% block page_title %}Unidades e Controle de Vagas{% endblock %}
+{% block title %}Unidades e vagas – SUGEB{% endblock %}
+{% block page_title %}Departamentos e vagas{% endblock %}
 {% block content %}
-<div class="alert alert-light border">Consulta da estrutura compartilhada. Cada área pode alterar somente o limite de vagas da sua modalidade.</div>
-<div class="card"><div class="card-header">{{ lista|length }} unidade(s) cadastrada(s)</div><div class="table-responsive">
-<table class="table table-hover mb-0"><thead class="table-light"><tr><th>Centro</th><th>Unidade/Setor</th><th class="text-center">{% if session.get('role') == 'BOLSA' %}Bolsas ativas / teto{% else %}Estágios ativos / teto{% endif %}</th><th></th></tr></thead><tbody>
-{% for u in lista %}<tr><td><strong>{{ u.centro }}</strong></td><td>{{ u.nome }}</td>
-<td class="text-center">{% if session.get('role') == 'BOLSA' %}{{ u.bolsas_ativas }} / {{ u.teto_bolsas or '∞' }}{% else %}{{ u.estagios_ativos }} / {{ u.teto_estagios or '∞' }}{% endif %}</td>
-<td><button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalEdit{{ u.id }}">Editar limite</button></td></tr>
-{% else %}<tr><td colspan="4" class="text-center text-muted py-4">Nenhuma unidade cadastrada.</td></tr>{% endfor %}
-</tbody></table></div></div>
-{% for u in lista %}<div class="modal fade" id="modalEdit{{ u.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
-<form method="post" action="{{ url_for('main.editar_unidade', uid=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<div class="modal-header"><h5 class="modal-title">Limite de vagas — {{ u.nome }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-<div class="modal-body"><label class="form-label fw-semibold">{% if session.get('role') == 'BOLSA' %}Teto de Bolsas PROMULTI{% else %}Teto de Estágios{% endif %}</label>
-{% if session.get('role') == 'BOLSA' %}<input type="number" name="teto_bolsas" class="form-control" value="{{ u.teto_bolsas }}" min="0" required>{% else %}<input type="number" name="teto_estagios" class="form-control" value="{{ u.teto_estagios }}" min="0" required>{% endif %}
-</div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Salvar limite</button></div></form>
-</div></div></div>{% endfor %}
+<div class="page-intro">
+  <h2>Estrutura organizacional</h2>
+  <p>Cadastre centros e departamentos, defina o limite de vagas da sua área e acompanhe a situação de cada vaga.</p>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-12 col-xl-5">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-building-add me-2"></i>Cadastrar departamento/unidade</div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('main.unidades') }}" class="row g-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-12 col-md-5">
+            <label class="form-label">Centro / órgão</label>
+            <input class="form-control" name="centro" maxlength="80" placeholder="Ex.: CIn, CTG, CAC" required>
+          </div>
+          <div class="col-12 col-md-7">
+            <label class="form-label">Departamento / unidade</label>
+            <input class="form-control" name="nome" maxlength="160" placeholder="Nome do departamento" required>
+          </div>
+          <div class="col-12">
+            <label class="form-label">Teto de vagas — {{ 'Estágios' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}</label>
+            <input type="number" class="form-control" name="teto_modalidade" min="0" step="1" value="0" required>
+            <div class="form-text">O limite da outra modalidade permanece sob responsabilidade da respectiva equipe.</div>
+          </div>
+          <div class="col-12"><button class="btn btn-ufpe"><i class="bi bi-plus-lg me-1"></i>Cadastrar unidade</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-xl-7">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-plus-square me-2"></i>Adicionar vaga</div>
+      <div class="card-body">
+        {% if lista %}
+        <form method="post" action="{{ url_for('main.nova_vaga') }}" class="row g-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-12 col-md-6">
+            <label class="form-label">Centro / departamento</label>
+            <select name="unidade_id" class="form-select" required>
+              <option value="">Selecione uma unidade</option>
+              {% for u in lista %}<option value="{{ u.id }}">{{ u.centro }} — {{ u.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12 col-md-6">
+            <label class="form-label">Descrição / identificação da vaga</label>
+            <input name="descricao" class="form-control" maxlength="240" placeholder="Ex.: Vaga administrativa, perfil..." >
+          </div>
+          <div class="col-12"><button class="btn btn-ufpe"><i class="bi bi-plus-lg me-1"></i>Criar vaga aberta</button></div>
+        </form>
+        {% else %}
+        <p class="text-muted mb-0">Cadastre primeiro um departamento para poder adicionar vagas.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-diagram-3 me-2"></i>Centros e departamentos</span>
+    <span class="badge text-bg-light">{{ lista|length }} unidade(s)</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover">
+      <thead><tr><th>Centro</th><th>Departamento / unidade</th><th class="text-center">Vínculos ativos</th><th class="text-center">Teto da área</th><th></th></tr></thead>
+      <tbody>
+      {% for u in lista %}
+        <tr>
+          <td><strong>{{ u.centro }}</strong></td>
+          <td>{{ u.nome }}</td>
+          <td class="text-center">{{ u.estagios_ativos if modalidade == 'ESTAGIO' else u.bolsas_ativas }}</td>
+          <td class="text-center">{{ u.teto_estagios if modalidade == 'ESTAGIO' else u.teto_bolsas }}</td>
+          <td><button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalEdit{{ u.id }}">Editar teto</button></td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="text-center text-muted py-4">Nenhum departamento cadastrado.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-list-task me-2"></i>Vagas de {{ 'Estágio' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}</span>
+    <span class="badge text-bg-light">{{ vagas|length }} vaga(s)</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover">
+      <thead><tr><th>ID</th><th>Centro / departamento</th><th>Descrição</th><th>Status</th><th>Ação</th></tr></thead>
+      <tbody>
+      {% for v in vagas %}
+        <tr>
+          <td>#{{ v.id }}</td><td><strong>{{ v.centro }}</strong><br><small class="text-muted">{{ v.unidade_nome }}</small></td>
+          <td>{{ v.descricao or '—' }}</td>
+          <td><span class="badge {% if v.status == 'ABERTA' %}text-bg-success{% elif v.status == 'EM_SELECAO' %}text-bg-warning{% else %}text-bg-secondary{% endif %}">{{ {'ABERTA':'Aberta','EM_SELECAO':'Em seleção','OCUPADA':'Ocupada'}.get(v.status, v.status) }}</span></td>
+          <td>
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalVaga{{ v.id }}">Atualizar</button>
+          </td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="text-center text-muted py-4">Nenhuma vaga cadastrada para esta modalidade.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% for u in lista %}
+<div class="modal fade" id="modalEdit{{ u.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.editar_unidade', uid=u.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="modal-header"><h5 class="modal-title">Teto de vagas — {{ u.nome }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <label class="form-label fw-semibold">Limite de {{ 'Estágios' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}</label>
+      <input type="number" name="{{ 'teto_estagios' if modalidade == 'ESTAGIO' else 'teto_bolsas' }}" class="form-control" min="0" value="{{ u.teto_estagios if modalidade == 'ESTAGIO' else u.teto_bolsas }}" required>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Salvar limite</button></div>
+  </form>
+</div></div></div>
+{% endfor %}
+
+{% for v in vagas %}
+<div class="modal fade" id="modalVaga{{ v.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.editar_vaga', vid=v.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="modal-header"><h5 class="modal-title">Atualizar vaga #{{ v.id }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <label class="form-label">Descrição</label><input name="descricao" class="form-control mb-3" maxlength="240" value="{{ v.descricao or '' }}">
+      <label class="form-label">Situação</label>
+      <select name="status" class="form-select" required>
+        <option value="ABERTA" {% if v.status == 'ABERTA' %}selected{% endif %}>Aberta</option>
+        <option value="EM_SELECAO" {% if v.status == 'EM_SELECAO' %}selected{% endif %}>Em processo de seleção</option>
+        <option value="OCUPADA" {% if v.status == 'OCUPADA' %}selected{% endif %}>Ocupada</option>
+      </select>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Salvar alterações</button></div>
+  </form>
+</div></div></div>
+{% endfor %}
 {% endblock %}
