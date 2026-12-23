@@ -483,3 +483,23 @@ def test_quota_prevents_extra_active_allocation(tmp_path, monkeypatch):
     }, follow_redirects=True)
     assert response.status_code == 200
     assert b"teto de vagas" in response.data
+
+
+def test_legal_milestones_use_calendar_months_and_clamp_month_end():
+    from datetime import date
+    assert models._adicionar_meses(date(2025, 1, 31), 1) == date(2025, 2, 28)
+    assert models._adicionar_meses(date(2024, 1, 31), 1) == date(2024, 2, 29)
+    assert models._adicionar_meses(date(2026, 3, 15), 11) == date(2027, 2, 15)
+    assert models._adicionar_meses(date(2026, 3, 15), 23) == date(2028, 2, 15)
+
+
+def test_legal_alerts_ignore_invalid_start_dates_without_crashing(tmp_path, monkeypatch):
+    build_app(tmp_path, monkeypatch)
+    conn = models.get_conn()
+    conn.execute("INSERT INTO unidades (centro,nome,teto_estagios,teto_bolsas) VALUES ('CCEN','Setor',2,2)")
+    conn.execute("INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao) VALUES ('Pessoa','99999999999','Computação','ESTAGIO','2026-01-01')")
+    conn.execute("""INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,status)
+                    VALUES (1,1,'ESTAGIO','data-invalida','ATIVO')""")
+    conn.commit()
+    conn.close()
+    assert models.calcular_alertas() == []
