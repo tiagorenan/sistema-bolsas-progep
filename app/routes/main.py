@@ -539,7 +539,7 @@ def importar_candidatos():
         "bairro_cidade": {"bairro", "cidade", "bairrocidade", "bairroecidade", "localderesidencia"},
         "curso": {"curso", "cursodegraduacao", "graduacao", "qualoseucurso", "qualcurso"},
         "periodo": {"periodo", "semestre", "periodoatual"},
-        "modalidade_cota": {"modalidadeconcorrencia", "cota", "modalidadedecota", "tipodecota", "qualmodalidadedeconcorrencia", "qualasuamodalidadedeconcorrencia"},
+        "modalidade_cota": {"modalidadeconcorrencia", "modalidadedeconcorrencia", "cota", "modalidadedecota", "tipodecota", "qualmodalidadedeconcorrencia", "qualasuamodalidadedeconcorrencia"},
         "campus": {"campus", "unidadeacademica"},
         "disponibilidade": {"disponibilidade", "disponibilidadedehorario", "turno"},
         "data_inscricao": {"carimbodedatahora", "carimbodedataehora", "datadeinscricao", "dataehoradeinscricao", "timestamp"},
