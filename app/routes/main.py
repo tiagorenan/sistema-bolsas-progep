@@ -252,50 +252,120 @@ def api_vagas_check(unidade_id, modalidade):
 # --- ESTRUTURA E OUTROS ---
 @main_bp.route("/unidades", methods=["GET", "POST"])
 def unidades():
+    role = session.get("role", "ESTAGIO")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
     conn = get_conn()
     if request.method == "POST":
         f = request.form
+        centro = f.get("centro", "").strip().upper()
+        nome = f.get("nome", "").strip()
         try:
+            if not centro or not nome:
+                raise ValueError("Informe o centro e o nome do departamento/unidade.")
+            teto = max(0, int(f.get("teto_modalidade") or 0))
+            teto_estagios = teto if role == "ESTAGIO" else 0
+            teto_bolsas = teto if role == "BOLSA" else 0
             conn.execute("""
-                INSERT INTO unidades (centro, nome, teto_estagios, teto_bolsas) 
+                INSERT INTO unidades (centro, nome, teto_estagios, teto_bolsas)
                 VALUES (?,?,?,?)
-            """, (f["centro"].upper(), f["nome"], int(f.get("teto_estagios") or 0), int(f.get("teto_bolsas") or 0)))
+            """, (centro, nome, teto_estagios, teto_bolsas))
             conn.commit()
-            flash("Unidade cadastrada com sucesso!", "success")
-        except Exception as e:
+            flash("Departamento/unidade cadastrado com sucesso!", "success")
+        except ValueError as e:
             conn.rollback()
-            flash(f"Erro ao cadastrar: {e}", "danger")
+            flash(str(e), "danger")
+        except Exception:
+            conn.rollback()
+            flash("Não foi possível cadastrar. Verifique se já existe uma unidade com esse nome no centro.", "danger")
 
-    # Busca lista com contagem de contratos ativos para as badges coloridas
     lista = conn.execute("""
-        SELECT u.*, 
+        SELECT u.*,
         (SELECT COUNT(*) FROM contratos ct WHERE ct.unidade_id=u.id AND ct.modalidade='ESTAGIO' AND ct.status='ATIVO') AS estagios_ativos,
         (SELECT COUNT(*) FROM contratos ct WHERE ct.unidade_id=u.id AND ct.modalidade='BOLSA' AND ct.status='ATIVO') AS bolsas_ativas
-        FROM unidades u 
-        ORDER BY u.centro, u.nome
+        FROM unidades u ORDER BY u.centro, u.nome
     """).fetchall()
+    vagas = conn.execute("""
+        SELECT v.*, u.centro, u.nome AS unidade_nome
+        FROM vagas v JOIN unidades u ON u.id=v.unidade_id
+        WHERE v.modalidade=? ORDER BY u.centro, u.nome, v.id DESC
+    """, (role,)).fetchall()
     conn.close()
-    return render_template("unidades.html", lista=lista)
+    return render_template("unidades.html", lista=lista, vagas=vagas, modalidade=role)
 
 @main_bp.route("/unidades/editar/<int:uid>", methods=["POST"])
 def editar_unidade(uid):
-    role = session.get("role", "ESTAGIO")
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
     f = request.form
     conn = get_conn()
     try:
         if role == "ESTAGIO":
-            conn.execute("UPDATE unidades SET teto_estagios=? WHERE id=?",
-                         (int(f.get("teto_estagios") or 0), uid))
-        elif role == "BOLSA":
-            conn.execute("UPDATE unidades SET teto_bolsas=? WHERE id=?",
-                         (int(f.get("teto_bolsas") or 0), uid))
+            cursor = conn.execute("UPDATE unidades SET teto_estagios=? WHERE id=?",
+                              (max(0, int(f.get("teto_estagios") or 0)), uid))
         else:
-            abort(403)
+            cursor = conn.execute("UPDATE unidades SET teto_bolsas=? WHERE id=?",
+                              (max(0, int(f.get("teto_bolsas") or 0)), uid))
+        if cursor.rowcount == 0:
+            raise ValueError("Unidade não encontrada.")
         conn.commit()
         flash("Limite de vagas atualizado!", "success")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível atualizar o limite informado.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.unidades"))
+
+@main_bp.route("/vagas/novo", methods=["POST"])
+def nova_vaga():
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    unidade_id = request.form.get("unidade_id", type=int)
+    descricao = request.form.get("descricao", "").strip()
+    conn = get_conn()
+    try:
+        unidade = conn.execute("SELECT id FROM unidades WHERE id=?", (unidade_id,)).fetchone()
+        if not unidade:
+            raise ValueError("Selecione um departamento/unidade válido.")
+        conn.execute("""
+            INSERT INTO vagas (unidade_id, modalidade, status, descricao)
+            VALUES (?, ?, 'ABERTA', ?)
+        """, (unidade_id, role, descricao or None))
+        conn.commit()
+        flash("Vaga criada com status Aberta.", "success")
     except Exception as e:
         conn.rollback()
-        flash(f"Erro ao atualizar: {e}", "danger")
+        flash(str(e) if isinstance(e, ValueError) else "Não foi possível criar a vaga.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.unidades"))
+
+@main_bp.route("/vagas/<int:vid>/editar", methods=["POST"])
+def editar_vaga(vid):
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    status = request.form.get("status", "")
+    descricao = request.form.get("descricao", "").strip()
+    if status not in ("ABERTA", "EM_SELECAO", "OCUPADA"):
+        abort(400)
+    conn = get_conn()
+    try:
+        cursor = conn.execute("""
+            UPDATE vagas SET status=?, descricao=?
+            WHERE id=? AND modalidade=?
+        """, (status, descricao or None, vid, role))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            abort(404)
+        conn.commit()
+        flash("Vaga atualizada com sucesso.", "success")
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
     return redirect(url_for("main.unidades"))
@@ -314,19 +384,30 @@ def convocacoes():
     if unidade_id:
         # Fila inteligente: Prioriza Cotas, depois data de inscrição
         q = """
-            SELECT *, 
-            (SELECT COUNT(*) FROM convocacoes cv WHERE cv.candidato_id = c.id) as total_conv,
-            (SELECT COUNT(*) FROM rejeicoes r WHERE r.candidato_id = c.id) as total_rej
-            FROM candidatos c 
-            WHERE modalidade = ? 
-            AND id NOT IN (SELECT candidato_id FROM contratos WHERE status='ATIVO')
+            SELECT c.*,
+            (SELECT COUNT(*) FROM convocacoes cv WHERE cv.candidato_id = c.id) AS total_conv,
+            (SELECT COUNT(*) FROM rejeicoes r WHERE r.candidato_id = c.id) AS total_rej
+            FROM candidatos c
+            WHERE c.modalidade = ?
+              AND c.id NOT IN (
+                SELECT candidato_id FROM contratos
+                WHERE status='ATIVO' AND modalidade=?
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM rejeicoes r
+                WHERE r.candidato_id=c.id AND r.unidade_id=?
+              )
         """
-        params = [mod]
+        params = [mod, mod, int(unidade_id)]
         if curso:
-            q += " AND curso = ?"; params.append(curso)
-        
-        # Ordenação: Cotas primeiro (PPI, PCD, Baixa Renda), depois data
-        q += " ORDER BY CASE WHEN modalidade_cota IN ('Ampla Concorrência', 'Não', '') THEN 2 ELSE 1 END, data_inscricao ASC"
+            q += " AND c.curso = ?"
+            params.append(curso)
+        # Dentro do curso selecionado, a prioridade é cronológica; cotas desempata.
+        q += """ ORDER BY c.data_inscricao ASC,
+                 CASE WHEN c.modalidade_cota IN ('Ampla Concorrência', 'Não', '', 'None')
+                      THEN 2 ELSE 1 END, c.id ASC"""
+        if mod == "BOLSA":
+            q += " LIMIT 2"
         candidatos = conn.execute(q, params).fetchall()
 
     historico = conn.execute("""
@@ -427,8 +508,136 @@ def editar_candidato(cid):
     return render_template("candidato_form.html", candidato=candidato)
 @main_bp.route("/candidatos/importar", methods=["POST"])
 def importar_candidatos():
-    flash("Funcionalidade de importação em construção", "info")
-    return redirect(url_for('main.candidatos'))
+    import csv
+    import io
+    import unicodedata
+    from datetime import date, datetime
+
+    modalidade = session.get("role")
+    if modalidade not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    uploaded = request.files.get("arquivo")
+    if not uploaded or not uploaded.filename:
+        flash("Selecione uma planilha .xlsx ou .csv.", "danger")
+        return redirect(url_for("main.candidatos"))
+    filename = uploaded.filename.lower()
+    if not (filename.endswith(".xlsx") or filename.endswith(".csv")):
+        flash("Formato não suportado. Envie um arquivo .xlsx ou .csv.", "danger")
+        return redirect(url_for("main.candidatos"))
+
+    def normalize(value):
+        value = unicodedata.normalize("NFKD", str(value or ""))
+        value = "".join(ch for ch in value if not unicodedata.combining(ch))
+        return "".join(ch for ch in value.lower() if ch.isalnum())
+
+    aliases = {
+        "nome": {"nome", "nomecompleto", "nomedocandidato", "nomecompletoestudante", "qualoseunomecompleto", "nomedoestudante"},
+        "cpf": {"cpf", "numerodocpf", "qualoseucpf", "informeocpf"},
+        "data_nascimento": {"datadenascimento", "nascimento"},
+        "email": {"email", "enderecoemail"},
+        "contatos": {"telefone", "celular", "whatsapp", "telefonecontato", "contato"},
+        "bairro_cidade": {"bairro", "cidade", "bairrocidade", "bairroecidade", "localderesidencia"},
+        "curso": {"curso", "cursodegraduacao", "graduacao", "qualoseucurso", "qualcurso"},
+        "periodo": {"periodo", "semestre", "periodoatual"},
+        "modalidade_cota": {"modalidadeconcorrencia", "modalidadedeconcorrencia", "cota", "modalidadedecota", "tipodecota", "qualmodalidadedeconcorrencia", "qualasuamodalidadedeconcorrencia"},
+        "campus": {"campus", "unidadeacademica"},
+        "disponibilidade": {"disponibilidade", "disponibilidadedehorario", "turno"},
+        "data_inscricao": {"carimbodedatahora", "carimbodedataehora", "datadeinscricao", "dataehoradeinscricao", "timestamp"},
+    }
+    field_aliases = {normalize(alias): field for field, values in aliases.items() for alias in values}
+
+    def cell_text(value):
+        if value is None:
+            return ""
+        if isinstance(value, datetime):
+            return value.isoformat(sep=" ")
+        if isinstance(value, date):
+            return value.isoformat()
+        return str(value).strip()
+
+    def normalize_date(value):
+        value = cell_text(value)
+        if not value:
+            return None
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y", "%d-%m-%Y"):
+            try:
+                parsed = datetime.strptime(value[:19], fmt)
+                return parsed.strftime("%Y-%m-%d %H:%M:%S") if "%H" in fmt else parsed.strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        return value[:100]
+
+    try:
+        if filename.endswith(".xlsx"):
+            import openpyxl
+            workbook = openpyxl.load_workbook(uploaded, read_only=True, data_only=True)
+            sheet = workbook.active
+            rows_iter = sheet.iter_rows(values_only=True)
+            headers = next(rows_iter, None)
+            if not headers:
+                raise ValueError("A planilha está vazia.")
+            raw_rows = (dict(zip(headers, row)) for row in rows_iter)
+        else:
+            raw = uploaded.read()
+            try:
+                decoded = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                decoded = raw.decode("latin-1")
+            try:
+                dialect = csv.Sniffer().sniff(decoded[:2048], delimiters=";,\t")
+            except csv.Error:
+                dialect = csv.excel
+            raw_rows = csv.DictReader(io.StringIO(decoded), dialect=dialect)
+
+        conn = get_conn()
+        inseridos = duplicados = invalidos = 0
+        try:
+            for raw_row in raw_rows:
+                mapped = {}
+                for header, value in raw_row.items():
+                    field = field_aliases.get(normalize(header))
+                    if field:
+                        mapped[field] = cell_text(value)
+                nome = mapped.get("nome", "").strip()
+                cpf = "".join(ch for ch in mapped.get("cpf", "") if ch.isdigit())
+                curso = mapped.get("curso", "").strip()
+                if not nome or len(cpf) != 11 or not curso:
+                    invalidos += 1
+                    continue
+                data_inscricao = normalize_date(mapped.get("data_inscricao")) or datetime.now().strftime("%Y-%m-%d")
+                exists = conn.execute(
+                    "SELECT id FROM candidatos WHERE cpf=? AND modalidade=? AND curso=?",
+                    (cpf, modalidade, curso),
+                ).fetchone()
+                if exists:
+                    duplicados += 1
+                    continue
+                conn.execute("""
+                    INSERT INTO candidatos
+                    (nome, cpf, data_nascimento, email, contatos, bairro_cidade, curso,
+                     periodo, modalidade_cota, campus, disponibilidade, modalidade, data_inscricao)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """, (
+                    nome, cpf, normalize_date(mapped.get("data_nascimento")),
+                    mapped.get("email") or None, mapped.get("contatos") or None,
+                    mapped.get("bairro_cidade") or None, curso, mapped.get("periodo") or None,
+                    mapped.get("modalidade_cota") or "Ampla Concorrência",
+                    mapped.get("campus") or None, mapped.get("disponibilidade") or None,
+                    modalidade, data_inscricao,
+                ))
+                inseridos += 1
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        flash(f"Importação concluída: {inseridos} inserido(s), {duplicados} duplicado(s) ignorado(s), {invalidos} linha(s) inválida(s).", "success")
+    except ValueError as e:
+        flash(str(e), "danger")
+    except Exception:
+        flash("Não foi possível processar o arquivo. Confira os cabeçalhos e o formato da planilha.", "danger")
+    return redirect(url_for("main.candidatos"))
 
 
 @main_bp.route("/contratos/<int:cid>/encerrar", methods=["POST"])

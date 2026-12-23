@@ -102,14 +102,14 @@
         </div>
         <div class="modal-body">
           <p class="text-muted small">
-            Selecione a planilha <code>.xlsx</code> gerada automaticamente pelo Google Forms.
+            Selecione a planilha <code>.xlsx</code> ou arquivo <code>.csv</code> gerado pelo Google Forms.
             O sistema identificará o cabeçalho e importará os candidatos automaticamente.
             Registros duplicados (mesmo CPF + modalidade + curso) serão ignorados.
           </p>
           <input type="hidden" name="modalidade" value="{{ modalidade }}">
           <div class="mb-3">
-            <label class="form-label fw-semibold">Arquivo xlsx</label>
-            <input type="file" name="arquivo" class="form-control" accept=".xlsx" required>
+            <label class="form-label fw-semibold">Arquivo XLSX ou CSV</label>
+            <input type="file" name="arquivo" class="form-control" accept=".xlsx,.csv" required>
           </div>
         </div>
         <div class="modal-footer">

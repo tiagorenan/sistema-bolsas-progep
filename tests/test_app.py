@@ -329,3 +329,114 @@ def test_account_email_uses_authenticated_smtp_when_resend_not_configured(monkey
     assert sent["connection"] == ("smtp.gmail.com", 465, 12)
     assert sent["login"] == ("demo.sender@gmail.com", "test-app-password")
     assert sent["message"]["To"] == "recipient@example.com"
+
+
+def test_staff_can_create_department_and_vacancy(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    response = client.post("/unidades", data={
+        "centro": "cin", "nome": "Departamento de Testes", "teto_modalidade": "3"
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    conn = models.get_conn()
+    unit = conn.execute("SELECT * FROM unidades WHERE nome=?", ("Departamento de Testes",)).fetchone()
+    assert unit["centro"] == "CIN" and unit["teto_estagios"] == 3
+    conn.close()
+    response = client.post("/vagas/novo", data={
+        "unidade_id": str(unit["id"]), "descricao": "Vaga de demonstração"
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    conn = models.get_conn()
+    vacancy = conn.execute("SELECT * FROM vagas WHERE unidade_id=?", (unit["id"],)).fetchone()
+    assert vacancy["modalidade"] == "ESTAGIO" and vacancy["status"] == "ABERTA"
+    conn.close()
+    response = client.post(f"/vagas/{vacancy['id']}/editar", data={
+        "status": "EM_SELECAO", "descricao": "Vaga em triagem"
+    })
+    assert response.status_code == 302
+    conn = models.get_conn()
+    updated = conn.execute("SELECT status FROM vagas WHERE id=?", (vacancy["id"],)).fetchone()
+    assert updated["status"] == "EM_SELECAO"
+    conn.close()
+
+
+def test_bolsa_user_cannot_update_estagio_vacancy(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("INSERT INTO vagas (unidade_id, modalidade, status) VALUES (1,'ESTAGIO','ABERTA')")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "BOLSA", "bolsa")
+    assert client.post("/vagas/1/editar", data={
+        "status": "OCUPADA", "descricao": "Alteração indevida"
+    }).status_code == 404
+    conn = models.get_conn()
+    row = conn.execute("SELECT status FROM vagas WHERE id=1").fetchone()
+    assert row["status"] == "ABERTA"
+    conn.close()
+
+
+def test_csv_import_maps_google_forms_headers_and_skips_duplicates(tmp_path, monkeypatch):
+    from io import BytesIO
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    payload = (
+        "Carimbo de data/hora,Nome completo,CPF,Curso,Modalidade de concorrência\n"
+        "2026-01-02 09:30:00,Candidata Importada,12345678901,Administração,PPI\n"
+        "2026-01-02 09:30:00,Candidata Importada,12345678901,Administração,PPI\n"
+    ).encode("utf-8")
+    response = client.post("/candidatos/importar", data={
+        "arquivo": (BytesIO(payload), "inscricoes.csv")
+    }, content_type="multipart/form-data", follow_redirects=True)
+    assert response.status_code == 200
+    assert b"1 inserido(s)" in response.data
+    assert b"1 duplicado(s)" in response.data
+    conn = models.get_conn()
+    rows = conn.execute("SELECT * FROM candidatos WHERE cpf='12345678901'").fetchall()
+    assert len(rows) == 1
+    assert rows[0]["data_inscricao"].startswith("2026-01-02")
+    assert rows[0]["modalidade_cota"] == "PPI"
+    conn.close()
+
+
+def test_active_contract_blocks_same_cpf_even_in_same_unit(tmp_path, monkeypatch):
+    build_app(tmp_path, monkeypatch)
+    seed_records()
+    assert models.cpf_ativo_em_outro_setor("11111111111", "ESTAGIO", 1) is True
+
+
+def test_bolsa_recommendation_returns_two_chronological_candidates_and_excludes_rejected_unit(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+                    VALUES ('Candidata Rejeitada', '33333333333', 'Sistemas', 'BOLSA', '2026-01-01')""")
+    conn.execute("""INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+                    VALUES ('Candidata Prioridade 2', '44444444444', 'Sistemas', 'BOLSA', '2026-01-02')""")
+    conn.execute("""INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+                    VALUES ('Candidata Prioridade 3', '55555555555', 'Sistemas', 'BOLSA', '2026-01-03')""")
+    rejected_id = conn.execute("SELECT id FROM candidatos WHERE cpf='33333333333'").fetchone()["id"]
+    conn.execute("""INSERT INTO rejeicoes (candidato_id, unidade_id, motivo, data_rejeicao)
+                    VALUES (?, 1, 'Perfil não aderente', '2026-01-04')""", (rejected_id,))
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "BOLSA", "bolsa")
+    response = client.get("/convocacoes?unidade_id=1&curso=Sistemas")
+    assert response.status_code == 200
+    assert b"Candidata Rejeitada" not in response.data
+    assert b"Candidata Prioridade 2" in response.data
+    assert b"Candidata Prioridade 3" in response.data
+    assert b"Candidato Bolsa" not in response.data

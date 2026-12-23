@@ -218,11 +218,7 @@ def create_app():
 
         if request.endpoint == "main.dashboard":
             return None
-        if request.endpoint in {"main.unidades"}:
-            if request.method != "GET":
-                abort(403)
-            return None
-        if request.endpoint == "main.editar_unidade":
+        if request.endpoint in {"main.unidades", "main.editar_unidade", "main.nova_vaga", "main.editar_vaga"}:
             return None
         if request.endpoint and request.endpoint.startswith("main."):
             return None
