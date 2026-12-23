@@ -440,3 +440,23 @@ def test_bolsa_recommendation_returns_two_chronological_candidates_and_excludes_
     assert b"Candidata Prioridade 2" in response.data
     assert b"Candidata Prioridade 3" in response.data
     assert b"Candidato Bolsa" not in response.data
+
+
+def test_bolsa_queue_requires_course_to_avoid_global_top_two(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+                    VALUES ('Candidata 1', '66666666666', 'Administração', 'BOLSA', '2026-01-01')""")
+    conn.execute("""INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+                    VALUES ('Candidata 2', '77777777777', 'Administração', 'BOLSA', '2026-01-02')""")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "BOLSA", "bolsa")
+    response = client.get("/convocacoes?unidade_id=1")
+    assert response.status_code == 200
+    assert b"Candidata 1" not in response.data
+    assert b"Candidata 2" not in response.data
