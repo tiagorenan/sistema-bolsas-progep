@@ -95,30 +95,64 @@ def _valid_account_token(conn, raw_token, purpose):
 
 
 def _send_account_email(to_email, subject, html_body, text_body):
+    """Send transactional mail via Resend or authenticated SMTP (e.g. Gmail)."""
     api_key = os.environ.get("RESEND_API_KEY")
     from_email = os.environ.get("MAIL_FROM")
-    if not api_key or not from_email:
+    if api_key and from_email:
+        payload = json.dumps({
+            "from": from_email,
+            "to": [to_email],
+            "subject": subject,
+            "html": html_body,
+            "text": text_body,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as response:
+                return 200 <= response.status < 300
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+            return False
+
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    smtp_username = os.environ.get("SMTP_USERNAME", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "")
+    smtp_port = int(os.environ.get("SMTP_PORT", "465"))
+    if not all((smtp_host, smtp_username, smtp_password)):
         return False
-    payload = json.dumps({
-        "from": from_email,
-        "to": [to_email],
-        "subject": subject,
-        "html": html_body,
-        "text": text_body,
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        "https://api.resend.com/emails",
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
+
+    from email.message import EmailMessage
+    import smtplib
+    import ssl
+
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = from_email or smtp_username
+    message["To"] = to_email
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
     try:
-        with urllib.request.urlopen(req, timeout=12) as response:
-            return 200 <= response.status < 300
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+        context = ssl.create_default_context()
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=12, context=context) as server:
+                server.login(smtp_username, smtp_password)
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                server.login(smtp_username, smtp_password)
+                server.send_message(message)
+        return True
+    except (OSError, smtplib.SMTPException, TimeoutError, ValueError):
         return False
 
 

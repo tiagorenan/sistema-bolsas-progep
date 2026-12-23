@@ -291,3 +291,41 @@ def test_verified_email_can_reset_password(tmp_path, monkeypatch):
     })
     assert login_response.status_code == 302
     assert b"Link inv" in client.get(reset_path).data
+
+
+
+def test_account_email_uses_authenticated_smtp_when_resend_not_configured(monkeypatch):
+    import smtplib
+
+    sent = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout, context):
+            sent["connection"] = (host, port, timeout)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def login(self, username, password):
+            sent["login"] = (username, password)
+
+        def send_message(self, message):
+            sent["message"] = message
+
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("MAIL_FROM", raising=False)
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.setenv("SMTP_PORT", "465")
+    monkeypatch.setenv("SMTP_USERNAME", "demo.sender@gmail.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "test-app-password")
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSMTP)
+
+    assert app_module._send_account_email(
+        "recipient@example.com", "Teste", "<p>HTML</p>", "Texto"
+    )
+    assert sent["connection"] == ("smtp.gmail.com", 465, 12)
+    assert sent["login"] == ("demo.sender@gmail.com", "test-app-password")
+    assert sent["message"]["To"] == "recipient@example.com"
