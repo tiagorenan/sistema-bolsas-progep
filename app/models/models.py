@@ -190,6 +190,10 @@ def init_db():
         oficio          TEXT
     )""")
 
+    if os.environ.get("DATABASE_URL"):
+        c.execute("ALTER TABLE public.usuarios_sistema ENABLE ROW LEVEL SECURITY")
+        c.execute("REVOKE ALL PRIVILEGES ON TABLE public.usuarios_sistema FROM anon, authenticated")
+
     conn.commit()
     conn.close()
 
