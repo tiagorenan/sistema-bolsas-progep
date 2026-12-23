@@ -470,11 +470,68 @@ def resultado_convocacao(cvid):
 
 @main_bp.route("/exportar/pagamento/<modalidade>")
 def exportar_pagamento(modalidade):
-    if session.get("role") in ("ESTAGIO", "BOLSA") and modalidade != session.get("role"):
+    from datetime import datetime
+    import re
+
+    role = session.get("role")
+    if modalidade not in ("ESTAGIO", "BOLSA") or role not in ("ESTAGIO", "BOLSA", "GESTOR"):
         abort(403)
-    # Lógica simplificada para não dar erro
-    flash("Exportação iniciada!", "info")
-    return redirect(url_for('main.dashboard'))
+    if role in ("ESTAGIO", "BOLSA") and modalidade != role:
+        abort(403)
+
+    mes_ref = request.args.get("mes_ref", "").strip()
+    if not re.fullmatch(r"\\d{4}-\\d{2}", mes_ref):
+        flash("Informe a competência no formato AAAA-MM para gerar a folha.", "danger")
+        return redirect(url_for("main.dashboard"))
+    try:
+        datetime.strptime(mes_ref, "%Y-%m")
+    except ValueError:
+        flash("A competência informada é inválida.", "danger")
+        return redirect(url_for("main.dashboard"))
+
+    conn = get_conn()
+    try:
+        contratos = conn.execute("""
+            SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro,
+                   COALESCE(freq.status_freq, 'NAO_ENVIOU') AS status_freq,
+                   COALESCE(freq.oficio, '') AS oficio
+            FROM contratos ct
+            JOIN candidatos cd ON cd.id=ct.candidato_id
+            JOIN unidades u ON u.id=ct.unidade_id
+            LEFT JOIN frequencias freq ON freq.id=(
+                SELECT MAX(f2.id) FROM frequencias f2
+                WHERE f2.contrato_id=ct.id AND f2.mes_ref=?
+            )
+            WHERE ct.modalidade=? AND ct.status='ATIVO'
+            ORDER BY u.centro, u.nome, cd.nome
+        """, (mes_ref, modalidade)).fetchall()
+        dados = [dict(row) for row in contratos]
+
+        if modalidade == "BOLSA":
+            pendentes = [row for row in dados
+                         if row["status_freq"] != "ENVIOU" or not row["oficio"].strip()]
+            if pendentes:
+                flash(
+                    f"Folha PROMULTI não liberada: {len(pendentes)} vínculo(s) sem frequência enviada e ofício registrado para {mes_ref}.",
+                    "danger",
+                )
+                return redirect(url_for("main.dashboard"))
+
+        if not dados:
+            flash("Não há vínculos ativos para a competência selecionada.", "warning")
+            return redirect(url_for("main.dashboard"))
+
+        if modalidade == "ESTAGIO":
+            path = gerar_planilha_pagamento_estagios(dados, mes_ref)
+            nome_arquivo = f"folha_estagios_{mes_ref}.xlsx"
+        else:
+            path = gerar_planilha_pagamento_bolsas(dados, mes_ref)
+            nome_arquivo = f"folha_promulti_{mes_ref}.xlsx"
+    finally:
+        conn.close()
+
+    return send_file(path, as_attachment=True, download_name=nome_arquivo,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 @main_bp.route("/candidatos/<int:cid>/editar", methods=["GET", "POST"])
 def editar_candidato(cid):
