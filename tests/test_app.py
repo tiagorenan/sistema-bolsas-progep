@@ -182,3 +182,59 @@ def test_role_credentials_are_not_interchangeable(tmp_path, monkeypatch):
     )
     assert b"Usu" in response.data
     assert client.get("/").status_code == 302
+
+
+
+def test_user_can_update_own_profile_and_password(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("current-password"),
+    )
+    client = app.test_client()
+    assert login(client, "ESTAGIO", "estagio", "current-password").status_code == 200
+
+    page = client.get("/perfil")
+    assert page.status_code == 200
+    assert b"Dados da conta" in page.data
+
+    updated = client.post("/perfil", data={
+        "display_name": "Fernanda Silva",
+        "username": "fernanda.silva",
+        "current_password": "current-password",
+        "new_password": "nova-senha-segura-2026",
+        "confirm_password": "nova-senha-segura-2026",
+    }, follow_redirects=True)
+    assert updated.status_code == 200
+    assert b"Fernanda Silva" in updated.data
+
+    client.post("/logout")
+    assert client.post("/login?role=ESTAGIO", data={
+        "role": "ESTAGIO", "username": "fernanda.silva",
+        "password": "nova-senha-segura-2026",
+    }).status_code == 302
+
+
+def test_profile_requires_current_password_and_preserves_role(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("current-password"),
+    )
+    client = app.test_client()
+    login(client, "BOLSA", "bolsa", "current-password")
+
+    rejected = client.post("/perfil", data={
+        "display_name": "Responsável Bolsa",
+        "username": "bolsa",
+        "current_password": "wrong-password",
+        "new_password": "",
+        "confirm_password": "",
+    }, follow_redirects=True)
+    assert b"A senha atual n" in rejected.data
+
+    conn = models.get_conn()
+    row = conn.execute("SELECT role, display_name FROM usuarios_sistema").fetchone()
+    conn.close()
+    assert row["role"] == "BOLSA"
+    assert row["display_name"] == "bolsa"
