@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Meu perfil | SUGEB{% endblock %}
+{% block page_title %}Meu perfil{% endblock %}
+{% block content %}
+<div class="page-intro">
+  <h2>Dados da conta</h2>
+  <p>Atualize seu nome de exibição, usuário de acesso e senha.</p>
+</div>
+<div class="row g-4">
+  <div class="col-xl-7 col-lg-9">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-person-vcard me-2"></i>Informações do responsável</div>
+      <div class="card-body p-4">
+        <div class="mb-4">
+          <span class="text-muted small d-block">Perfil de acesso</span>
+          <strong>{{ {'ESTAGIO':'Estágio','BOLSA':'Bolsa PROMULTI','GESTOR':'Gestor'}[user.role] }}</strong>
+          <div class="form-text">O tipo de acesso é definido pelo sistema e não pode ser alterado nesta página.</div>
+        </div>
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-3">
+            <label class="form-label" for="display_name">Nome de exibição</label>
+            <input class="form-control" id="display_name" name="display_name" value="{{ user.display_name }}" maxlength="100" autocomplete="name" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="username">Usuário de acesso</label>
+            <input class="form-control" id="username" name="username" value="{{ user.username }}" maxlength="80" autocomplete="username" required>
+          </div>
+          <hr class="my-4">
+          <h3 class="h6 fw-bold mb-1">Alterar senha</h3>
+          <p class="text-muted small mb-3">Para manter a senha atual, deixe os dois campos de nova senha em branco.</p>
+          <div class="mb-3">
+            <label class="form-label" for="new_password">Nova senha</label>
+            <input class="form-control" id="new_password" name="new_password" type="password" minlength="10" autocomplete="new-password">
+            <div class="form-text">Use pelo menos 10 caracteres.</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="confirm_password">Confirme a nova senha</label>
+            <input class="form-control" id="confirm_password" name="confirm_password" type="password" minlength="10" autocomplete="new-password">
+          </div>
+          <div class="mb-4">
+            <label class="form-label" for="current_password">Senha atual <span class="text-danger">*</span></label>
+            <input class="form-control" id="current_password" name="current_password" type="password" autocomplete="current-password" required>
+            <div class="form-text">Confirme sua identidade para salvar qualquer alteração.</div>
+          </div>
+          <button class="btn btn-ufpe px-4" type="submit"><i class="bi bi-check2-circle me-1"></i>Salvar alterações</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-5 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body p-4">
+        <div class="stat-icon mb-3"><i class="bi bi-shield-lock"></i></div>
+        <h3 class="h6 fw-bold">Segurança da conta</h3>
+        <p class="text-muted small mb-2">Sua senha é armazenada como hash seguro no banco de dados. Ela nunca é exibida nesta tela.</p>
+        <p class="text-muted small mb-0">Cada responsável pode alterar somente a própria conta. O perfil de acesso e as permissões da área permanecem protegidos.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
