@@ -240,57 +240,98 @@ def _adicionar_meses(data_base: date, quantidade: int) -> date:
     return date(ano, mes, dia)
 
 
-def calcular_alertas():
-    """Retorna alertas legais calculados por meses de calendário, não por blocos de 30 dias."""
-    conn = get_conn()
-    c = conn.cursor()
-    hoje = date.today()
-    alertas = []
+def calcular_prazos(modalidade=None):
+    """Calcula os prazos de vigência e os alertas visuais dos contratos ativos.
 
+    A vigência inicial padrão é de 12 meses e o limite máximo considerado é
+    24 meses desde o início. A prorrogação só é considerada quando registrada
+    como SIM; nesse caso data_fim deve conter a data efetiva do aditivo.
+    """
+    conn = get_conn()
+    hoje = date.today()
+    itens = []
     try:
-        rows = c.execute("""
-            SELECT ct.id, cd.nome, cd.cpf, u.nome AS unidade, ct.data_inicio,
-                   ct.data_fim, ct.modalidade, ct.status, ct.renovacao
+        sql = """
+            SELECT ct.id, cd.nome, cd.cpf, cd.curso, u.nome AS unidade,
+                   u.centro, ct.data_inicio, ct.data_fim, ct.modalidade,
+                   ct.status, ct.renovacao
             FROM contratos ct
             JOIN candidatos cd ON cd.id = ct.candidato_id
             JOIN unidades u ON u.id = ct.unidade_id
             WHERE ct.status = 'ATIVO'
-        """).fetchall()
+        """
+        params = []
+        if modalidade:
+            sql += " AND ct.modalidade = ?"
+            params.append(modalidade)
+        rows = conn.execute(sql + " ORDER BY ct.data_inicio, cd.nome", params).fetchall()
 
         for row in rows:
-            registro = dict(row)
+            item = dict(row)
             try:
-                inicio = datetime.strptime(registro["data_inicio"], "%Y-%m-%d").date()
+                inicio = datetime.strptime(item["data_inicio"], "%Y-%m-%d").date()
             except (TypeError, ValueError):
-                # Não inventa uma data legal se o cadastro estiver inconsistente.
+                item.update({
+                    "cor_prazo": "CINZA",
+                    "situacao_prazo": "Data de início inválida",
+                    "dias_restantes": None,
+                    "data_limite_inicial": None,
+                    "data_limite_maximo": None,
+                    "data_limite_atual": None,
+                })
+                itens.append(item)
                 continue
 
-            marco_11 = _adicionar_meses(inicio, 11)
-            marco_23 = _adicionar_meses(inicio, 23)
-            meses = max(0, (hoje.year - inicio.year) * 12 + hoje.month - inicio.month)
-            if hoje < _adicionar_meses(inicio, meses):
-                meses -= 1
+            limite_inicial = _adicionar_meses(inicio, 12)
+            limite_maximo = _adicionar_meses(inicio, 24)
+            prorrogado = (item.get("renovacao") or "NAO").upper() == "SIM"
 
-            if registro["data_fim"]:
-                try:
-                    fim = datetime.strptime(registro["data_fim"], "%Y-%m-%d").date()
-                    dias_restantes = (fim - hoje).days
-                    if 0 <= dias_restantes <= 30:
-                        alertas.append({**registro, "tipo": "VENCIMENTO_PROXIMO",
-                                        "dias_restantes": dias_restantes})
-                except (TypeError, ValueError):
-                    pass
+            # data_fim representa o término vigente informado no instrumento.
+            # Sem data_fim, usa-se 12 meses na primeira vigência ou 24 após prorrogação.
+            try:
+                limite_atual = (
+                    datetime.strptime(item["data_fim"], "%Y-%m-%d").date()
+                    if item.get("data_fim")
+                    else (limite_maximo if prorrogado else limite_inicial)
+                )
+            except (TypeError, ValueError):
+                limite_atual = limite_maximo if prorrogado else limite_inicial
 
-            if hoje >= marco_23:
-                alertas.append({**registro, "tipo": "ENCERRAMENTO_OBRIGATORIO",
-                                "meses": meses, "data_marco": marco_23.isoformat()})
-            elif hoje >= marco_11 and registro["renovacao"] != "SIM":
-                alertas.append({**registro, "tipo": "CONFIRMAR_RENOVACAO",
-                                "meses": meses, "data_marco": marco_11.isoformat()})
+            dias_atual = (limite_atual - hoje).days
+            dias_maximo = (limite_maximo - hoje).days
+
+            if hoje > limite_maximo or hoje > limite_atual:
+                cor, situacao = "VERMELHO", "Prazo encerrado"
+            elif prorrogado and 0 <= dias_maximo <= 30:
+                cor, situacao = "LARANJA", "Limite máximo próximo"
+            elif not prorrogado and 0 <= dias_atual <= 30:
+                cor, situacao = "AMARELO", "Renovação próxima"
+            elif prorrogado:
+                cor, situacao = "ROXO", "Prorrogação registrada"
+            else:
+                cor, situacao = "VERDE", "Vigência regular"
+
+            item.update({
+                "cor_prazo": cor,
+                "situacao_prazo": situacao,
+                "dias_restantes": dias_atual,
+                "data_limite_inicial": limite_inicial.isoformat(),
+                "data_limite_maximo": limite_maximo.isoformat(),
+                "data_limite_atual": limite_atual.isoformat(),
+                "dias_ate_limite_maximo": dias_maximo,
+            })
+            itens.append(item)
     finally:
         conn.close()
-    return alertas
+    return itens
 
+
+def calcular_alertas():
+    """Compatibilidade com indicadores existentes: retorna apenas prazos de atenção."""
+    return [
+        item for item in calcular_prazos()
+        if item["cor_prazo"] in ("AMARELO", "LARANJA", "VERMELHO", "CINZA")
+    ]
 
 def cpf_ativo_em_outro_setor(cpf: str, modalidade: str, unidade_id: int | None = None) -> bool:
     conn = get_conn()
