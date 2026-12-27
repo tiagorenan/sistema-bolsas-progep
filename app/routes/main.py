@@ -260,7 +260,7 @@ def editar_contrato(cid):
     f = request.form
     conn = get_conn()
     try:
-        contrato = conn.execute("SELECT id,candidato_id FROM contratos WHERE id=? AND modalidade=?", (cid, modalidade)).fetchone()
+        contrato = conn.execute("SELECT id,candidato_id,data_inicio,data_fim,renovacao FROM contratos WHERE id=? AND modalidade=?", (cid, modalidade)).fetchone()
         if not contrato:
             abort(404)
         inicio = datetime.strptime(f.get("data_inicio", ""), "%Y-%m-%d").date()
@@ -280,7 +280,15 @@ def editar_contrato(cid):
         alerta_2 = overrides["alerta_dias_2"] if overrides["alerta_dias_2"] is not None else int(regra["alerta_dias_2"])
         if inicial < 1 or prorrogacao < 1 or maximo < inicial or alerta_1 < 0 or alerta_2 < 0 or alerta_2 > alerta_1:
             raise ValueError("A regra excepcional deve ter vigência inicial positiva e limite máximo igual ou superior.")
-        data_fim = f.get("data_fim", "").strip() or _adicionar_meses(inicio, inicial).isoformat()
+        data_fim_form = f.get("data_fim", "").strip()
+        data_inicio_anterior = datetime.strptime(contrato["data_inicio"], "%Y-%m-%d").date()
+        if inicio != data_inicio_anterior and (not data_fim_form or data_fim_form == (contrato["data_fim"] or "")):
+            fim_calculado = _adicionar_meses(inicio, inicial)
+            if (contrato["renovacao"] or "NAO").upper() == "SIM":
+                fim_calculado = min(_adicionar_meses(fim_calculado, prorrogacao), _adicionar_meses(inicio, maximo))
+            data_fim = fim_calculado.isoformat()
+        else:
+            data_fim = data_fim_form or _adicionar_meses(inicio, inicial).isoformat()
         fim = datetime.strptime(data_fim, "%Y-%m-%d").date()
         if fim > _adicionar_meses(inicio, maximo):
             raise ValueError("A data final ultrapassa o limite máximo calculado para este contrato.")
@@ -992,6 +1000,7 @@ def pendencias_renovacao():
             renovado = (item.get("renovacao") or "NAO").upper() == "SIM"
             regra = item.get("regra_prazo") or obter_regra_prazo("ESTAGIO", contrato=item)
             tipo = "MAXIMO" if renovado else "INICIAL"
+            tipo_pendencia = "24" if renovado else "12"
             meses = int(regra["limite_maximo_meses"] if renovado else regra["vigencia_inicial_meses"])
             limite = _adicionar_meses(inicio, meses)
             dias = (limite - hoje).days
@@ -1004,7 +1013,7 @@ def pendencias_renovacao():
         assunto, corpo = _mensagem_aviso_estagio(item, tipo, numero, limite.strftime("%d/%m/%Y"), meses)
         item = dict(item)
         item.update({
-            "tipo_pendencia": tipo,
+            "tipo_pendencia": tipo_pendencia,
             "data_limite_pendencia": limite.isoformat(),
             "dias_pendencia": dias,
             "quantidade_avisos": quantidade,
