@@ -416,8 +416,8 @@ def calcular_prazos(modalidade=None):
                 cor, situacao = "CINZA_AZULADO", "Aguardando desligamento confirmado"
             elif hoje > limite_maximo or hoje > limite_atual:
                 cor, situacao = "VERMELHO", "Prazo encerrado"
-            elif prorrogado and 0 <= dias_maximo <= alerta_1:
-                cor, situacao = "LARANJA", "Limite máximo próximo"
+            elif prorrogado and (0 <= dias_atual <= alerta_1 or 0 <= dias_maximo <= alerta_1):
+                cor, situacao = "LARANJA", "Limite de vigência próximo"
             elif not prorrogado and 0 <= dias_atual <= alerta_1:
                 cor, situacao = "AMARELO", "Renovação próxima"
             elif prorrogado:
@@ -431,7 +431,7 @@ def calcular_prazos(modalidade=None):
                 "data_limite_maximo": limite_maximo.isoformat(),
                 "data_limite_atual": limite_atual.isoformat(),
                 "dias_ate_limite_maximo": dias_maximo,
-                "alerta_critico": dias_atual is not None and 0 <= (dias_maximo if prorrogado else dias_atual) <= alerta_2,
+                "alerta_critico": (0 <= dias_atual <= alerta_2) or (prorrogado and 0 <= dias_maximo <= alerta_2),
                 "regra_prazo": regra,
             })
             itens.append(item)
