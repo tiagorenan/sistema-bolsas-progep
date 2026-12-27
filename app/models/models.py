@@ -348,7 +348,7 @@ def calcular_prazos(modalidade=None):
             dias_atual = (limite_atual - hoje).days
             dias_maximo = (limite_maximo - hoje).days
 
-            if (item.get("confirmacao_centro") or "") == "ENCERRAMENTO" and hoje < limite_maximo:
+            if (item.get("confirmacao_centro") or "") == "ENCERRAMENTO" and hoje <= limite_atual:
                 cor, situacao = "CINZA_AZULADO", "Aguardando desligamento confirmado"
             elif hoje > limite_maximo or hoje > limite_atual:
                 cor, situacao = "VERMELHO", "Prazo encerrado"
