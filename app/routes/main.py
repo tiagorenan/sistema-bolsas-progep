@@ -1172,32 +1172,6 @@ def atualizar_contato_departamento(uid):
     return redirect(url_for("main.unidades"))
 
 
-@main_bp.route("/departamentos/<int:uid>/relacao.xlsx")
-def exportar_relacao_departamento(uid):
-    modalidade = _modalidade_operacional()
-    conn = get_conn()
-    unidade = conn.execute("SELECT centro,nome FROM unidades WHERE id=?", (uid,)).fetchone()
-    if not unidade:
-        conn.close()
-        abort(404)
-    rows = conn.execute("""
-        SELECT cd.nome,cd.cpf,cd.curso,cd.periodo,cd.email,cd.contatos,e.status,e.data_envio
-        FROM encaminhamentos e JOIN candidatos cd ON cd.id=e.candidato_id
-        WHERE e.unidade_id=? AND e.modalidade=?
-        ORDER BY e.data_envio,cd.nome
-    """, (uid,modalidade)).fetchall()
-    conn.close()
-    from openpyxl import Workbook
-    from io import BytesIO
-    wb=Workbook(); ws=wb.active; ws.title="Candidatos encaminhados"
-    ws.append(["Centro","Departamento","Nome","CPF","Curso","Período","E-mail","Contato","Status","Data do envio"])
-    for r in rows:
-        ws.append([unidade["centro"],unidade["nome"],r["nome"],r["cpf"],r["curso"],r["periodo"],r["email"],r["contatos"],r["status"],r["data_envio"]])
-    output=BytesIO(); wb.save(output); output.seek(0)
-    return send_file(output,as_attachment=True,download_name=f"relacao_departamento_{uid}.xlsx",
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-
-
 @main_bp.route("/vinculos/ativos")
 def vinculos_ativos():
     modalidade = _modalidade_operacional()
