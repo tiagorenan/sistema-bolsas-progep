@@ -235,6 +235,7 @@ def detalhe_contrato(cid):
     frequencias = conn.execute(
         "SELECT * FROM frequencias WHERE contrato_id=? ORDER BY mes_ref DESC", (cid,)
     ).fetchall()
+    unidades = conn.execute("SELECT id,centro,nome FROM unidades ORDER BY centro,nome").fetchall()
     conn.close()
     prazo = next((item for item in calcular_prazos(modalidade) if item["id"] == cid), None)
     regra = obter_regra_prazo(modalidade, contrato=dict(ct))
@@ -247,7 +248,7 @@ def detalhe_contrato(cid):
     except (TypeError, ValueError):
         pode_prorrogar = False
         limite_maximo_iso = ""
-    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, prazo=prazo,
+    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, unidades=unidades, prazo=prazo,
                            regra=regra, pode_prorrogar=pode_prorrogar, limite_maximo_iso=limite_maximo_iso)
 
 
