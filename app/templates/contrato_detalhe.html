@@ -10,7 +10,7 @@
         <span>Dados do Contrato</span>
         <div class="d-flex align-items-center gap-2">
           <span class="badge {% if ct.status=='ATIVO' %}badge-ativo{% else %}badge-encerrado{% endif %}">{{ ct.status }}</span>
-          {% if ct.status == 'ATIVO' %}<button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalEditarContrato"><i class="bi bi-pencil-square me-1"></i>Editar</button>{% endif %}
+          <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalEditarContrato"><i class="bi bi-pencil-square me-1"></i>Editar</button>
         </div>
       </div>
       <div class="card-body">
