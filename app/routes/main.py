@@ -174,6 +174,51 @@ def detalhe_contrato(cid):
     return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, prazo=prazo)
 
 
+@main_bp.route("/contratos/<int:cid>/prorrogar", methods=["POST"])
+def prorrogar_contrato(cid):
+    modalidade = session.get("role", "ESTAGIO")
+    conn = get_conn()
+    contrato = conn.execute(
+        "SELECT id, data_inicio, status FROM contratos WHERE id=? AND modalidade=?",
+        (cid, modalidade)
+    ).fetchone()
+    if not contrato or contrato["status"] != "ATIVO":
+        conn.close()
+        abort(404)
+    try:
+        inicio = datetime.strptime(contrato["data_inicio"], "%Y-%m-%d").date()
+        novo_fim = datetime.strptime(request.form.get("data_fim", ""), "%Y-%m-%d").date()
+        limite_maximo = _adicionar_meses(inicio, 24)
+        if novo_fim <= date.today():
+            raise ValueError("A nova data final precisa ser futura.")
+        if novo_fim > limite_maximo:
+            raise ValueError("A prorrogação não pode ultrapassar 24 meses desde o início.")
+        documento = request.form.get("documento_aditivo", "").strip()
+        observacao = "Prorrogação registrada em " + date.today().isoformat()
+        if documento:
+            observacao += " — Aditivo: " + documento
+        conn.execute("""
+            UPDATE contratos
+            SET renovacao='SIM', data_fim=?,
+                observacoes=CASE
+                    WHEN COALESCE(observacoes, '') = '' THEN ?
+                    ELSE observacoes || CHAR(10) || ?
+                END
+            WHERE id=? AND modalidade=?
+        """, (novo_fim.isoformat(), observacao, observacao, cid, modalidade))
+        conn.commit()
+        flash("Prorrogação registrada. Os alertas foram recalculados com a nova data final.", "success")
+    except ValueError as exc:
+        conn.rollback()
+        flash(str(exc), "danger")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível registrar a prorrogação. Confira os dados e tente novamente.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.detalhe_contrato", cid=cid))
+
+
 @main_bp.route("/contratos/<int:cid>/declaracao/<tipo>")
 def exportar_declaracao(cid, tipo):
     if tipo not in {"vinculo", "orientador"}:
