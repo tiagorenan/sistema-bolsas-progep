@@ -12,9 +12,11 @@ main_bp = Blueprint('main', __name__)
 # --- DASHBOARD ---
 @main_bp.route("/")
 def dashboard():
+    role = session.get("role", "ESTAGIO")
+    if role in ("GESTOR", "ESTAGIO"):
+        _processar_encerramentos_confirmados("ESTAGIO")
     conn = get_conn()
     c = conn.cursor()
-    role = session.get("role", "ESTAGIO")
 
     if role == "GESTOR":
         stats = {
@@ -739,6 +741,30 @@ def _modalidade_operacional():
 
 
 # ── Pendências de renovação e confirmações dos centros ──
+
+def _processar_encerramentos_confirmados(modalidade="ESTAGIO"):
+    """Encerra automaticamente vínculos cuja ciência de encerramento foi registrada e cuja data chegou."""
+    conn = get_conn()
+    hoje = date.today().isoformat()
+    try:
+        conn.execute("""
+            UPDATE contratos
+            SET status='ENCERRADO',
+                data_termino=COALESCE(data_termino,data_fim),
+                motivo_termino=COALESCE(motivo_termino,'Encerramento confirmado pelo centro — prazo atingido')
+            WHERE modalidade=? AND status='ATIVO'
+              AND data_fim IS NOT NULL AND data_fim <= ?
+              AND EXISTS (
+                SELECT 1 FROM avisos_renovacao ar
+                WHERE ar.contrato_id=contratos.id
+                  AND ar.confirmacao='ENCERRAMENTO'
+              )
+        """, (modalidade, hoje))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _somente_estagios():
     if session.get("role") != "ESTAGIO":
         abort(403)
@@ -783,6 +809,7 @@ def _mensagem_aviso_estagio(item, tipo, numero_aviso, data_limite):
 @main_bp.route("/estagios/pendencias-renovacao")
 def pendencias_renovacao():
     _somente_estagios()
+    _processar_encerramentos_confirmados("ESTAGIO")
     hoje = date.today()
     prazos = calcular_prazos("ESTAGIO")
     pendencias = []
@@ -893,6 +920,12 @@ def confirmar_pendencia_renovacao(cid):
         """, (cid,))
         mensagem = "Renovação confirmada. O prazo foi atualizado para o limite de 24 meses e o contador do próximo ciclo foi zerado."
     else:
+        inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
+        limite_vigente = _adicionar_meses(inicio, 24 if (row["renovacao"] or "NAO").upper() == "SIM" else 12)
+        conn.execute("""
+            UPDATE contratos SET data_fim=COALESCE(data_fim,?)
+            WHERE id=? AND modalidade='ESTAGIO'
+        """, (limite_vigente.isoformat(), cid))
         conn.execute("""
             INSERT INTO avisos_renovacao
               (contrato_id,ciclo,quantidade,ultimo_envio_em,confirmacao,confirmada_em)
@@ -900,7 +933,7 @@ def confirmar_pendencia_renovacao(cid):
             ON CONFLICT(contrato_id) DO UPDATE SET
               confirmacao='ENCERRAMENTO',confirmada_em=excluded.confirmada_em
         """, (cid, hoje))
-        mensagem = "Ciência de encerramento registrada. O contrato permanece ativo até a data limite; novos avisos foram bloqueados."
+        mensagem = "Ciência de encerramento registrada. O contrato permanece ativo até a data limite; depois será encerrado automaticamente e liberará a capacidade da unidade."
     conn.commit()
     conn.close()
     flash(mensagem, "success")
@@ -1068,6 +1101,8 @@ def exportar_relacao_departamento(uid):
 @main_bp.route("/vinculos/ativos")
 def vinculos_ativos():
     modalidade = _modalidade_operacional()
+    if modalidade == "ESTAGIO":
+        _processar_encerramentos_confirmados("ESTAGIO")
     conn = get_conn()
     rows = conn.execute("""
         SELECT ct.id,ct.data_inicio,ct.data_fim,ct.renovacao,ct.valor_bolsa,
@@ -1081,13 +1116,15 @@ def vinculos_ativos():
     prazos={x["id"]:x for x in calcular_prazos(modalidade)}
     lista=[]
     for row in rows:
-        item=dict(row); item.update({k:prazos.get(item["id"],{}).get(k) for k in ("cor_prazo","situacao_prazo","data_limite_atual","data_limite_maximo","dias_restantes")}); lista.append(item)
+        item=dict(row); item.update({k:prazos.get(item["id"],{}).get(k) for k in ("cor_prazo","situacao_prazo","data_limite_atual","data_limite_maximo","dias_restantes","confirmacao_centro")}); lista.append(item)
     return render_template("vinculos_ativos.html",lista=lista,modalidade=modalidade)
 
 
 @main_bp.route("/contratos/encerrados")
 def contratos_encerrados():
     modalidade = _modalidade_operacional()
+    if modalidade == "ESTAGIO":
+        _processar_encerramentos_confirmados("ESTAGIO")
     cpf = re.sub(r"\D","",request.args.get("cpf",""))
     nome = request.args.get("nome","").strip()
     conn=get_conn()
