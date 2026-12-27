@@ -523,8 +523,8 @@ def importar_candidatos():
         flash("Selecione uma planilha .xlsx ou .csv.", "danger")
         return redirect(url_for("main.candidatos"))
     filename = uploaded.filename.lower()
-    if not (filename.endswith(".xlsx") or filename.endswith(".csv")):
-        flash("Formato não suportado. Envie um arquivo .xlsx ou .csv.", "danger")
+    if not (filename.endswith(".xlsx") or filename.endswith(".xls") or filename.endswith(".csv")):
+        flash("Formato não suportado. Envie um arquivo .xls, .xlsx ou .csv.", "danger")
         return redirect(url_for("main.candidatos"))
 
     def normalize(value):
@@ -570,26 +570,14 @@ def importar_candidatos():
         return value[:100]
 
     try:
-        if filename.endswith(".xlsx"):
-            import openpyxl
-            workbook = openpyxl.load_workbook(uploaded, read_only=True, data_only=True)
-            sheet = workbook.active
-            rows_iter = sheet.iter_rows(values_only=True)
-            headers = next(rows_iter, None)
-            if not headers:
-                raise ValueError("A planilha está vazia.")
-            raw_rows = (dict(zip(headers, row)) for row in rows_iter)
-        else:
-            raw = uploaded.read()
-            try:
-                decoded = raw.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                decoded = raw.decode("latin-1")
-            try:
-                dialect = csv.Sniffer().sniff(decoded[:2048], delimiters=";,\t")
-            except csv.Error:
-                dialect = csv.excel
-            raw_rows = csv.DictReader(io.StringIO(decoded), dialect=dialect)
+        from ..utils.spreadsheet_module import parse_spreadsheet
+        parsed = parse_spreadsheet(uploaded.read(), filename)
+        if parsed["model"] not in ("estagio_inscricoes", "promulti_inscricoes"):
+            raise ValueError("Este arquivo não foi identificado como planilha de inscrições do Google Forms.")
+        raw_rows = (
+            {header: value for header, value in row.items() if not header.startswith("__")}
+            for row in parsed["records"]
+        )
 
         conn = get_conn()
         inseridos = duplicados = invalidos = 0
