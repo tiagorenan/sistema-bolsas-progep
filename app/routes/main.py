@@ -440,14 +440,20 @@ def novo_contrato():
             flash("Esta unidade atingiu o teto de vagas da modalidade. A alocação foi bloqueada.", "danger")
         else:
             try:
+                inicio_contrato = datetime.strptime(f["data_inicio"], "%Y-%m-%d").date()
+                regra_contrato = obter_regra_prazo(modalidade, conn=conn)
+                fim_contrato = datetime.strptime(f["data_fim"], "%Y-%m-%d").date() if f.get("data_fim") else _adicionar_meses(inicio_contrato, int(regra_contrato["vigencia_inicial_meses"]))
+                limite_contrato = _adicionar_meses(inicio_contrato, int(regra_contrato["limite_maximo_meses"]))
+                if fim_contrato > limite_contrato:
+                    raise ValueError(f"A data final não pode ultrapassar o limite máximo de {limite_contrato.strftime('%d/%m/%Y')}.")
                 conn.execute("""
                     INSERT INTO contratos 
                     (candidato_id, unidade_id, modalidade, data_inicio, data_fim, 
                      valor_bolsa, aux_transporte, banco, agencia, conta, 
                      tipo_bolsa, processo, retroativo, obs_retroativo, observacoes, status)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ATIVO')
-                """, (candidato["id"], unidade_id, modalidade, f["data_inicio"],
-                      f.get("data_fim") or _adicionar_meses(datetime.strptime(f["data_inicio"], "%Y-%m-%d").date(), int(obter_regra_prazo(modalidade, conn=conn)["vigencia_inicial_meses"])).isoformat(),
+                """, (candidato["id"], unidade_id, modalidade, inicio_contrato.isoformat(),
+                      fim_contrato.isoformat(),
                       f.get("valor_bolsa", 0), f.get("aux_transporte", 0), f.get("banco"),
                       f.get("agencia"), f.get("conta"), f.get("tipo_bolsa"),
                       f.get("processo"), f.get("retroativo", 0), f.get("obs_retroativo"), f.get("observacoes")))
