@@ -503,3 +503,75 @@ def test_legal_alerts_ignore_invalid_start_dates_without_crashing(tmp_path, monk
     conn.commit()
     conn.close()
     assert models.calcular_alertas() == []
+
+
+def test_contract_deadline_colors_are_calculated_automatically(tmp_path, monkeypatch):
+    from datetime import date as real_date
+
+    class Today(real_date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 1, 1)
+
+    build_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(models, "date", Today)
+    conn = models.get_conn()
+    conn.execute("INSERT INTO unidades (centro,nome,teto_estagios,teto_bolsas) VALUES ('CCEN','Prazos',10,10)")
+    samples = [
+        ("Regular", "30000000001", "2025-12-15", None, "NAO"),
+        ("Renovar", "30000000002", "2025-01-15", None, "NAO"),
+        ("Prorrogado", "30000000003", "2024-01-15", "2026-12-31", "SIM"),
+        ("Limite", "30000000004", "2024-01-15", "2026-01-15", "SIM"),
+        ("Vencido", "30000000005", "2024-12-31", None, "NAO"),
+    ]
+    for nome, cpf, inicio, fim, renovacao in samples:
+        conn.execute(
+            "INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao) VALUES (?,?,?,'ESTAGIO','2025-01-01')",
+            (nome, cpf, "Computação"),
+        )
+        candidato_id = conn.execute("SELECT id FROM candidatos WHERE cpf=?", (cpf,)).fetchone()[0]
+        conn.execute(
+            """INSERT INTO contratos
+               (candidato_id,unidade_id,modalidade,data_inicio,data_fim,renovacao,status)
+               VALUES (?,1,'ESTAGIO',?,?,?,'ATIVO')""",
+            (candidato_id, inicio, fim, renovacao),
+        )
+    conn.commit()
+    conn.close()
+
+    por_nome = {item["nome"]: item for item in models.calcular_prazos("ESTAGIO")}
+    assert por_nome["Regular"]["cor_prazo"] == "VERDE"
+    assert por_nome["Renovar"]["cor_prazo"] == "AMARELO"
+    assert por_nome["Prorrogado"]["cor_prazo"] == "ROXO"
+    assert por_nome["Limite"]["cor_prazo"] == "LARANJA"
+    assert por_nome["Vencido"]["cor_prazo"] == "VERMELHO"
+
+
+def test_prorrogacao_records_actual_end_date_and_rejects_more_than_24_months(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+
+    ok = client.post(
+        "/contratos/1/prorrogar",
+        data={"data_fim": "2027-02-01", "documento_aditivo": "Aditivo fictício 01"},
+        follow_redirects=True,
+    )
+    assert ok.status_code == 200
+    conn = models.get_conn()
+    contrato = conn.execute("SELECT renovacao,data_fim,observacoes FROM contratos WHERE id=1").fetchone()
+    assert contrato["renovacao"] == "SIM"
+    assert contrato["data_fim"] == "2027-02-01"
+    assert "Aditivo fictício 01" in contrato["observacoes"]
+    conn.close()
+
+    invalido = client.post(
+        "/contratos/1/prorrogar",
+        data={"data_fim": "2028-02-02"},
+        follow_redirects=True,
+    )
+    assert invalido.status_code == 200
+    conn = models.get_conn()
+    contrato = conn.execute("SELECT data_fim FROM contratos WHERE id=1").fetchone()
+    assert contrato["data_fim"] == "2027-02-01"
+    conn.close()
