@@ -237,7 +237,18 @@ def detalhe_contrato(cid):
     ).fetchall()
     conn.close()
     prazo = next((item for item in calcular_prazos(modalidade) if item["id"] == cid), None)
-    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, prazo=prazo)
+    regra = obter_regra_prazo(modalidade, contrato=dict(ct))
+    try:
+        inicio = datetime.strptime(ct["data_inicio"], "%Y-%m-%d").date()
+        maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
+        atual = datetime.strptime(ct["data_fim"], "%Y-%m-%d").date() if ct["data_fim"] else _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
+        pode_prorrogar = ct["status"] == "ATIVO" and atual < maximo
+        limite_maximo_iso = maximo.isoformat()
+    except (TypeError, ValueError):
+        pode_prorrogar = False
+        limite_maximo_iso = ""
+    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, prazo=prazo,
+                           regra=regra, pode_prorrogar=pode_prorrogar, limite_maximo_iso=limite_maximo_iso)
 
 
 @main_bp.route("/contratos/<int:cid>/editar", methods=["POST"])
@@ -420,7 +431,7 @@ def novo_contrato():
                      tipo_bolsa, processo, retroativo, obs_retroativo, observacoes, status)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ATIVO')
                 """, (candidato["id"], unidade_id, modalidade, f["data_inicio"],
-                      f.get("data_fim") or _adicionar_meses(datetime.strptime(f["data_inicio"], "%Y-%m-%d").date(), 12).isoformat(),
+                      f.get("data_fim") or _adicionar_meses(datetime.strptime(f["data_inicio"], "%Y-%m-%d").date(), int(obter_regra_prazo(modalidade, conn=conn)["vigencia_inicial_meses"])).isoformat(),
                       f.get("valor_bolsa", 0), f.get("aux_transporte", 0), f.get("banco"),
                       f.get("agencia"), f.get("conta"), f.get("tipo_bolsa"),
                       f.get("processo"), f.get("retroativo", 0), f.get("obs_retroativo"), f.get("observacoes")))
