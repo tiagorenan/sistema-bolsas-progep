@@ -13,55 +13,45 @@ from datetime import date, datetime
 from pathlib import Path
 
 MONTH_COLUMN = re.compile(
-    r"^(frequencia|of freq|oficio freq|of freq)\\s+([a-z]{3,9})[ /-]+(\\d{4})$",
+    r"^(frequencia|of freq|oficio freq)\s+([a-z]{3,9})[ /-]+(\d{4})$",
     re.IGNORECASE,
 )
 FOOTER_MARKERS = ("subtotal", "total", "declaração", "declaracao", "execução", "execucao")
-
-MODEL_HINTS = {
-    "estagio_inscricoes": ("inscricoes", "forms", "respostas ao formulario 1"),
-    "estagio_controle": ("controle estagios", "registros completos"),
-    "estagio_pagamento": ("pagamento estagios", "registros filtrados"),
-    "promulti_inscricoes": ("promulti", "respostas ao formulario 1"),
-    "promulti_convocacoes": ("convocacao", "convocações", "convocacoes"),
-    "promulti_controle": ("controle bolsas promulti", "promulti -"),
-    "promulti_pagamento": ("pagamento bolsas promulti", "promulti -"),
-}
 
 ALIASES = {
     "nome": {"nome", "nomecompleto", "nomedoestudante", "nomedocandidato"},
     "cpf": {"cpf", "numerodocpf"},
     "data_inscricao": {"carimbodedatahora", "carimbodedataehora", "timestamp", "f"},
-    "curso": {"curso"},
-    "periodo": {"periodo"},
+    "curso": {"curso"}, "periodo": {"periodo"},
     "email": {"enderecoemail", "emailparacontatoprincipal", "email"},
-    "contatos": {"contatos", "outroscontatos"},
-    "centro": {"centro"},
+    "contatos": {"contatos", "outroscontatos"}, "centro": {"centro"},
     "unidade": {"unidade", "unidadedepartamento", "unidadedelotacao"},
-    "data_inicio": {"inicio"},
-    "valor_bolsa": {"bolsa", "valोरapagar", "valorapagar"},
-    "aux_transporte": {"auxiliotransporte"},
-    "banco": {"banco"},
-    "agencia": {"agencia"},
-    "conta": {"contacorrente"},
-    "processo": {"processo"},
-    "retroativo": {"retroativo", "retroativomarco"},
+    "data_inicio": {"inicio"}, "valor_bolsa": {"bolsa", "valorapagar"},
+    "aux_transporte": {"auxiliotransporte"}, "banco": {"banco"},
+    "agencia": {"agencia"}, "conta": {"contacorrente"},
+    "processo": {"processo"}, "retroativo": {"retroativo", "retroativomarco"},
     "obs_retroativo": {"observacaoretroativos", "observacoesretroativos"},
 }
+
 
 def normalize_header(value) -> str:
     text = unicodedata.normalize("NFKD", str(value or ""))
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     return "".join(ch for ch in text.lower() if ch.isalnum())
 
+
 def normalize_cpf(value) -> str:
-    """Retorna CPF com 11 dígitos, preservando/completando zeros à esquerda."""
+    """Retorna CPF com 11 dígitos, preservando zeros à esquerda."""
     if value is None:
         return ""
     if isinstance(value, float) and value.is_integer():
         value = int(value)
-    digits = "".join(ch for ch in str(value).split(".")[0] if ch.isdigit())
+    raw = str(value).strip()
+    # Planilhas podem representar números inteiros como 1234567890.0.
+    raw = re.sub(r"\.0+$", "", raw)
+    digits = "".join(ch for ch in raw if ch.isdigit())
     return digits.zfill(11) if 1 <= len(digits) <= 11 else digits
+
 
 def _cell(value):
     if value is None:
@@ -72,9 +62,11 @@ def _cell(value):
         return value.isoformat()
     return str(value).strip()
 
+
 def _is_footer(row):
     joined = " ".join(_cell(v).lower() for v in row if v is not None)
     return any(marker in joined for marker in FOOTER_MARKERS)
+
 
 def detect_model(filename="", sheet_name="", headers=()):
     haystack = normalize_header(" ".join([filename, sheet_name, *map(str, headers)]))
@@ -92,12 +84,13 @@ def detect_model(filename="", sheet_name="", headers=()):
         return "estagio_pagamento"
     return "desconhecido"
 
+
 def _open_rows(file_bytes: bytes, filename: str, sheet_name=None):
     suffix = Path(filename).suffix.lower()
     if suffix == ".csv":
         decoded = file_bytes.decode("utf-8-sig", errors="replace")
         try:
-            dialect = csv.Sniffer().sniff(decoded[:4096], delimiters=";,\\t")
+            dialect = csv.Sniffer().sniff(decoded[:4096], delimiters=";,\t")
         except csv.Error:
             dialect = csv.excel
         return list(csv.reader(io.StringIO(decoded), dialect=dialect)), sheet_name or ""
@@ -114,9 +107,8 @@ def _open_rows(file_bytes: bytes, filename: str, sheet_name=None):
         return [sh.row_values(i) for i in range(sh.nrows)], selected
     raise ValueError("Formato não suportado. Envie CSV, XLS ou XLSX.")
 
+
 def _header_index(rows, filename, sheet_name):
-    # Os modelos de controle de Estágio têm cabeçalho institucional nas seis
-    # primeiras linhas; nos demais, o cabeçalho costuma estar na primeira.
     if "estagios" in normalize_header(filename) and any(
         "auxiliotransporte" in normalize_header(v) for row in rows[:10] for v in row
     ):
@@ -132,6 +124,7 @@ def _header_index(rows, filename, sheet_name):
             return idx
     raise ValueError("Não foi possível localizar a linha de cabeçalho.")
 
+
 def parse_spreadsheet(file_bytes: bytes, filename: str, sheet_name=None) -> dict:
     """Lê um dos sete modelos e devolve modelo, colunas, registros e avisos."""
     rows, actual_sheet = _open_rows(file_bytes, filename, sheet_name)
@@ -142,7 +135,6 @@ def parse_spreadsheet(file_bytes: bytes, filename: str, sheet_name=None) -> dict
     model = detect_model(filename, actual_sheet, headers)
     normalized_headers = [normalize_header(v) for v in headers]
 
-    # A convocação PROMULTI possui dois CPFs: desligado (H) e convocado (M).
     cpf_positions = [i for i, h in enumerate(normalized_headers) if h == "cpf"]
     if model == "promulti_convocacoes" and len(cpf_positions) >= 2:
         normalized_headers[cpf_positions[0]] = "cpf_desligado"
@@ -155,10 +147,11 @@ def parse_spreadsheet(file_bytes: bytes, filename: str, sheet_name=None) -> dict
             continue
         if _is_footer(values):
             continue
-        # Linha de ajuda/descrição logo após o cabeçalho: não é registro.
-        if row_number == header_idx + 3:
-            first = _cell(values[0]).strip()
-            if first in {"1", "23"} or first.lower().startswith(("ex:", "exemplo", "descrição", "descricao")):
+        # A linha imediatamente após o cabeçalho contém instruções/descrições.
+        if row_number == header_idx + 2:
+            first = _cell(values[0]).strip().lower()
+            if (first in {"1", "23", "observação", "observacao", "descrição", "descricao"}
+                    or first.startswith(("ex:", "exemplo"))):
                 continue
         record = {}
         for idx, key in enumerate(normalized_headers):
@@ -170,18 +163,14 @@ def parse_spreadsheet(file_bytes: bytes, filename: str, sheet_name=None) -> dict
             if key == "f" and model == "promulti_inscricoes":
                 key = "data_inscricao"
             record[key] = _cell(value)
-        # Colunas mensais variáveis são preservadas com seus nomes normalizados.
         record["__linha_origem__"] = row_number
         records.append(record)
 
     if not records:
         warnings.append("Nenhum registro de dados foi encontrado após remover descrições e rodapés.")
     return {
-        "model": model,
-        "sheet": actual_sheet,
-        "header_row": header_idx + 1,
-        "columns": normalized_headers,
-        "records": records,
-        "monthly_columns": [h for h in normalized_headers if h.startswith(("frequencia", "offreq"))],
+        "model": model, "sheet": actual_sheet, "header_row": header_idx + 1,
+        "columns": normalized_headers, "records": records,
+        "monthly_columns": [h for h in normalized_headers if h.startswith(("frequencia", "offreq", "offreq"))],
         "warnings": warnings,
     }
