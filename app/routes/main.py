@@ -321,7 +321,7 @@ def editar_contrato(cid):
 
 @main_bp.route("/contratos/<int:cid>/prorrogar", methods=["POST"])
 def prorrogar_contrato(cid):
-    modalidade = session.get("role")
+    modalidade = session.get("role", "ESTAGIO")
     if modalidade not in ("ESTAGIO", "BOLSA"):
         abort(403)
     conn = get_conn()
@@ -336,7 +336,7 @@ def prorrogar_contrato(cid):
         limite_inicial = _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
         data_atual = datetime.strptime(contrato["data_fim"], "%Y-%m-%d").date() if contrato["data_fim"] else limite_inicial
         documento = request.form.get("documento_aditivo", "").strip()
-        modo_manual = request.form.get("modo") == "manual"
+        modo_manual = request.form.get("modo") == "manual" or (not request.form.get("modo") and bool(request.form.get("data_fim")))
 
         if modo_manual:
             nova_data = datetime.strptime(request.form.get("data_fim", ""), "%Y-%m-%d").date()
