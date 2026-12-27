@@ -718,7 +718,7 @@ def test_estagio_dashboard_compact_cards_and_deadline_filters(tmp_path, monkeypa
     assert login(client, "ESTAGIO", "estagio").status_code == 200
     dashboard = client.get("/")
     assert dashboard.status_code == 200
-    assert b"Candidates in queue" not in dashboard.data
+    assert b"Candidatos na fila" in dashboard.data
     assert b"Unidades cadastradas" not in dashboard.data
     assert b"Candidate In Queue" not in dashboard.data
     assert b"Renewed Intern" not in dashboard.data
