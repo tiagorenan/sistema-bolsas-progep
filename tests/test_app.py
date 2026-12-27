@@ -520,7 +520,7 @@ def test_contract_deadline_colors_are_calculated_automatically(tmp_path, monkeyp
     samples = [
         ("Regular", "30000000001", "2025-12-15", None, "NAO"),
         ("Renovar", "30000000002", "2025-01-15", None, "NAO"),
-        ("Prorrogado", "30000000003", "2024-01-15", "2026-12-31", "SIM"),
+        ("Prorrogado", "30000000003", "2025-01-01", "2026-12-31", "SIM"),
         ("Limite", "30000000004", "2024-01-15", "2026-01-15", "SIM"),
         ("Vencido", "30000000005", "2024-12-31", None, "NAO"),
     ]
