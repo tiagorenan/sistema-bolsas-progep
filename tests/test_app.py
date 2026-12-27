@@ -619,6 +619,7 @@ def test_renewal_pending_notice_cycle_and_confirmation(tmp_path, monkeypatch):
 
 def test_renewal_closure_confirmation_changes_active_color(tmp_path, monkeypatch):
     from datetime import date as real_date
+    import app.routes.main as main_routes
 
     class Today(real_date):
         @classmethod
@@ -631,6 +632,7 @@ def test_renewal_closure_confirmation_changes_active_color(tmp_path, monkeypatch
         ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
     seed_records()
     monkeypatch.setattr(models, "date", Today)
+    monkeypatch.setattr(main_routes, "date", Today)
     conn = models.get_conn()
     conn.execute("UPDATE contratos SET data_inicio='2025-12-27',data_fim=NULL WHERE id=1")
     conn.commit()
