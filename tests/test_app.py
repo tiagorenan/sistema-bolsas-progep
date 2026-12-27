@@ -676,4 +676,5 @@ def test_confirmed_closure_auto_ends_contract_and_releases_active_quota(tmp_path
     assert contract["status"] == "ENCERRADO"
     assert contract["data_termino"] == "2027-12-27"
     assert "prazo atingido" in contract["motivo_termino"]
+    assert models.vagas_disponiveis(1, "ESTAGIO") == 5
     conn.close()
