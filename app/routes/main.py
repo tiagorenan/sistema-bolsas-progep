@@ -1018,6 +1018,7 @@ def pendencias_renovacao():
         item = dict(item)
         item.update({
             "tipo_pendencia": tipo_pendencia,
+            "meses_pendencia": meses,
             "data_limite_pendencia": limite.isoformat(),
             "dias_pendencia": dias,
             "quantidade_avisos": quantidade,
@@ -1111,7 +1112,7 @@ def confirmar_pendencia_renovacao(cid):
               ciclo='24',quantidade=0,ultimo_envio_em=NULL,
               confirmacao=NULL,confirmada_em=NULL
         """, (cid,))
-        mensagem = "Renovação confirmada. O prazo foi atualizado para o limite de 24 meses e o contador do próximo ciclo foi zerado."
+        mensagem = "Renovação confirmada. O prazo foi atualizado conforme o período de prorrogação e o limite máximo configurados; o contador do próximo ciclo foi zerado."
     else:
         inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
         regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(row))
