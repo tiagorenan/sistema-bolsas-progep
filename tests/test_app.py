@@ -554,20 +554,20 @@ def test_prorrogacao_records_actual_end_date_and_rejects_more_than_24_months(tmp
 
     ok = client.post(
         "/contratos/1/prorrogar",
-        data={"data_fim": "2027-02-01", "documento_aditivo": "Aditivo fictício 01"},
+        data={"modo": "automatico", "documento_aditivo": "Aditivo fictício 01"},
         follow_redirects=True,
     )
     assert ok.status_code == 200
     conn = models.get_conn()
     contrato = conn.execute("SELECT renovacao,data_fim,observacoes FROM contratos WHERE id=1").fetchone()
     assert contrato["renovacao"] == "SIM"
-    assert contrato["data_fim"] == "2027-02-01"
+    assert contrato["data_fim"] == "2028-02-01"
     assert "Aditivo fictício 01" in contrato["observacoes"]
     conn.close()
 
     invalido = client.post(
         "/contratos/1/prorrogar",
-        data={"data_fim": "2028-02-02"},
+        data={"modo": "manual", "data_fim": "2028-02-02"},
         follow_redirects=True,
     )
     assert invalido.status_code == 200
