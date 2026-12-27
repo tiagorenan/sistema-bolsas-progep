@@ -11,7 +11,7 @@
 <td><strong>{{ p.nome }}</strong><br><small>{{ p.cpf }}</small><br><small>Processo: {{ p.processo or '—' }}</small></td>
 <td><strong>{{ p.centro }}</strong><br>{{ p.unidade }}<br><small>{{ p.email_unidade or 'E-mail não cadastrado' }}</small></td>
 <td>{% if p.tipo_pendencia=='12' %}<span class="badge text-bg-warning">Renovação (12 meses)</span>{% else %}<span class="badge text-bg-danger">Encerramento (24 meses)</span>{% endif %}</td>
-<td><strong>{{ p.data_limite_pendencia|fmt_date }}</strong><br>{% if p.dias_pendencia >= 0 %}<small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% else %}<small class="text-danger">{{ -p.dias_pendencia }} dia(s) de atraso</small>{% endif %}</td>
+<td><strong>{{ p.data_limite_pendencia|fmt_date }}</strong><br>{% if p.dias_pendencia < 0 %}<span class="badge text-bg-danger">Vencido</span><br><small class="text-danger">{{ -p.dias_pendencia }} dia(s) de atraso</small>{% elif p.tipo_pendencia=='24' %}<span class="badge" style="background:#f97316">Laranja · Limite próximo</span><br><small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% else %}<span class="badge text-bg-warning">Amarelo · Renovação próxima</span><br><small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% endif %}</td>
 <td>{% if p.quantidade_avisos==0 %}<span class="badge text-bg-secondary">Nenhum</span>{% else %}<span class="badge text-bg-primary">{{ p.status_aviso }}</span><br><small>{{ p.ultimo_envio_em or '' }}</small>{% endif %}</td>
 <td style="min-width:230px">
 {% if p.pode_enviar %}
