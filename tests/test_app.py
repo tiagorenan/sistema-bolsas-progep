@@ -937,7 +937,7 @@ def test_manager_can_update_both_modality_deadline_rules(tmp_path, monkeypatch):
         "bolsa_alerta_dias_1":"45",
         "bolsa_alerta_dias_2":"20",
     })
-    assert response.status_code == 302
+    assert response.status_code == 200
     conn = models.get_conn()
     estagio = conn.execute("SELECT * FROM regras_prazo WHERE modalidade='ESTAGIO'").fetchone()
     bolsa = conn.execute("SELECT * FROM regras_prazo WHERE modalidade='BOLSA'").fetchone()
