@@ -49,32 +49,65 @@ def dashboard():
         return render_template("gestor_dashboard.html", stats=stats, ocupacao=ocupacao)
 
     modalidade = role if role in ("ESTAGIO", "BOLSA") else "ESTAGIO"
+    fila = c.execute("""
+        SELECT COUNT(*) FROM candidatos cd
+        WHERE cd.modalidade=?
+          AND NOT EXISTS (
+            SELECT 1 FROM encaminhamentos e
+            WHERE e.candidato_id=cd.id
+              AND e.status IN ('ENVIADO','EM_ANALISE','APROVADO')
+          )
+    """, (modalidade,)).fetchone()[0]
     stats = {
         "ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade=? AND status='ATIVO'", (modalidade,)).fetchone()[0],
-        "candidatos": c.execute("SELECT COUNT(*) FROM candidatos WHERE modalidade=?", (modalidade,)).fetchone()[0],
-        "unidades": c.execute("SELECT COUNT(*) FROM unidades").fetchone()[0],
+        "fila": fila,
     }
+    mostrar_todos_centros = request.args.get("todos") == "1"
     ocupacao = c.execute("""
         SELECT u.centro,
-          SUM(CASE WHEN ct.modalidade=? AND ct.status='ATIVO' THEN 1 ELSE 0 END) AS ativos,
-          SUM(CASE WHEN ?='ESTAGIO' THEN u.teto_estagios ELSE u.teto_bolsas END) AS teto
-        FROM unidades u LEFT JOIN contratos ct ON ct.unidade_id=u.id
-        GROUP BY u.centro ORDER BY u.centro
-    """, (modalidade, modalidade)).fetchall()
+          SUM(COALESCE(ct.ativos, 0)) AS ativos,
+          SUM(CASE WHEN ?='ESTAGIO' THEN COALESCE(u.teto_estagios, 0)
+                   ELSE COALESCE(u.teto_bolsas, 0) END) AS teto
+        FROM unidades u
+        LEFT JOIN (
+          SELECT unidade_id, COUNT(*) AS ativos
+          FROM contratos
+          WHERE modalidade=? AND status='ATIVO'
+          GROUP BY unidade_id
+        ) ct ON ct.unidade_id=u.id
+        GROUP BY u.centro
+        HAVING ?=1
+            OR SUM(COALESCE(ct.ativos, 0)) > 0
+            OR SUM(CASE WHEN ?='ESTAGIO' THEN COALESCE(u.teto_estagios, 0)
+                        ELSE COALESCE(u.teto_bolsas, 0) END) > 0
+        ORDER BY u.centro
+    """, (modalidade, modalidade, int(mostrar_todos_centros), modalidade)).fetchall()
     prazos = calcular_prazos(modalidade)
     resumo_prazos = {
-        "VERDE": sum(1 for item in prazos if item["cor_prazo"] == "VERDE"),
-        "AMARELO": sum(1 for item in prazos if item["cor_prazo"] == "AMARELO"),
-        "LARANJA": sum(1 for item in prazos if item["cor_prazo"] == "LARANJA"),
-        "VERMELHO": sum(1 for item in prazos if item["cor_prazo"] == "VERMELHO"),
-        "AZUL": sum(1 for item in prazos if item["cor_prazo"] == "AZUL"),
-        "CINZA_AZULADO": sum(1 for item in prazos if item["cor_prazo"] == "CINZA_AZULADO"),
-        "CINZA": sum(1 for item in prazos if item["cor_prazo"] == "CINZA"),
+        "regulares": sum(1 for item in prazos if item["cor_prazo"] == "VERDE"),
+        "prorrogados": sum(1 for item in prazos if item["cor_prazo"] == "AZUL"),
+        "renovacao_proxima": sum(1 for item in prazos if item["cor_prazo"] == "AMARELO"),
+        "encerramento": sum(1 for item in prazos if item["cor_prazo"] in ("LARANJA", "VERMELHO", "CINZA_AZULADO")),
+        "cadastro_conferir": sum(1 for item in prazos if item["cor_prazo"] == "CINZA"),
     }
+    pendencias_renovacao = 0
+    for item in prazos:
+        try:
+            inicio = datetime.strptime(item["data_inicio"], "%Y-%m-%d").date()
+            renovado = (item.get("renovacao") or "NAO").upper() == "SIM"
+            marco = _adicionar_meses(inicio, 24 if renovado else 12)
+            if ((marco - date.today()).days <= 30
+                    and item.get("confirmacao_centro") not in ("RENOVACAO", "ENCERRAMENTO")):
+                pendencias_renovacao += 1
+        except (TypeError, ValueError):
+            continue
     conn.close()
-    return render_template("dashboard.html", stats=stats, ocupacao=ocupacao,
-                           alertas=[item for item in prazos if item["cor_prazo"] not in ("VERDE", "AZUL", "CINZA_AZULADO")],
-                           prazos=prazos, resumo_prazos=resumo_prazos, modalidade=modalidade)
+    return render_template(
+        "dashboard.html", stats=stats, ocupacao=ocupacao,
+        prazos=prazos, resumo_prazos=resumo_prazos, modalidade=modalidade,
+        pendencias_renovacao=pendencias_renovacao,
+        mostrar_todos_centros=mostrar_todos_centros,
+    )
 
 # --- CANDIDATOS ---
 @main_bp.route("/candidatos")
@@ -129,6 +162,7 @@ def contratos():
     modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     status = request.args.get("status", "ATIVO")
     nome = request.args.get("nome", "").strip()
+    prazo_filtro = request.args.get("prazo", "").strip()
     q = """SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro
            FROM contratos ct
            JOIN candidatos cd ON cd.id = ct.candidato_id
@@ -145,6 +179,13 @@ def contratos():
     conn.close()
     prazos_por_id = {item["id"]: item for item in calcular_prazos(modalidade)}
     lista = []
+    categorias_prazo = {
+        "regulares": {"VERDE"},
+        "prorrogados": {"AZUL"},
+        "renovacao": {"AMARELO"},
+        "encerramento": {"LARANJA", "VERMELHO", "CINZA_AZULADO"},
+        "conferir": {"CINZA"},
+    }
     for registro in registros:
         item = dict(registro)
         prazo = prazos_por_id.get(item["id"], {})
@@ -152,9 +193,11 @@ def contratos():
             "cor_prazo", "situacao_prazo", "dias_restantes",
             "data_limite_inicial", "data_limite_maximo", "data_limite_atual"
         )})
+        if prazo_filtro in categorias_prazo and item.get("cor_prazo") not in categorias_prazo[prazo_filtro]:
+            continue
         lista.append(item)
     return render_template("contratos.html", lista=lista, modalidade=modalidade,
-                           status_sel=status, nome_sel=nome)
+                           status_sel=status, nome_sel=nome, prazo_sel=prazo_filtro)
 
 @main_bp.route("/contratos/<int:cid>")
 def detalhe_contrato(cid):

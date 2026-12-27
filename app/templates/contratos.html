@@ -17,6 +17,7 @@
       </div>
       <form method="get" class="col-md-6 d-flex gap-2">
         <input type="hidden" name="modalidade" value="{{ modalidade }}">
+        {% if prazo_sel %}<input type="hidden" name="prazo" value="{{ prazo_sel }}">{% endif %}
         <select name="status" class="form-select form-select-sm">
           <option value="">Todos</option>
           <option value="ATIVO" {% if status_sel=='ATIVO' %}selected{% endif %}>Ativos</option>
@@ -36,7 +37,10 @@
 </div>
 
 <div class="card">
-  <div class="card-header">{{ lista|length }} contrato(s)</div>
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>{{ lista|length }} contrato(s)</span>
+    {% if prazo_sel %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.contratos', status=status_sel) }}">Remover filtro de prazo</a>{% endif %}
+  </div>
   <div class="table-responsive">
     <table class="table table-hover mb-0">
       <thead class="table-light">
@@ -71,7 +75,8 @@
             {% elif ct.cor_prazo == 'AMARELO' %}<span class="badge bg-warning text-dark">Amarelo · Renovar</span>
             {% elif ct.cor_prazo == 'LARANJA' %}<span class="badge" style="background:#f97316">Laranja · Limite próximo</span>
             {% elif ct.cor_prazo == 'VERMELHO' %}<span class="badge bg-danger">Vermelho · Vencido</span>
-            {% elif ct.cor_prazo == 'ROXO' %}<span class="badge" style="background:#8b5cf6">Roxo · Prorrogado</span>
+            {% elif ct.cor_prazo == 'AZUL' %}<span class="badge text-bg-primary">Azul · Prorrogado</span>
+            {% elif ct.cor_prazo == 'CINZA_AZULADO' %}<span class="badge" style="background:#64748b">Aguardando desligamento</span>
             {% else %}<span class="badge bg-secondary">Cinza · Conferir</span>{% endif %}
           </td>
           <td>{{ ct.valor_bolsa | brl }}</td>
