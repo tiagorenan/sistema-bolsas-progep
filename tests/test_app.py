@@ -705,7 +705,7 @@ def test_estagio_dashboard_compact_cards_and_deadline_filters(tmp_path, monkeypa
     conn.execute(
         """INSERT INTO contratos
            (candidato_id, unidade_id, modalidade, data_inicio, data_fim, renovacao, status)
-           VALUES (3, 1, 'ESTAGIO', '2025-12-27', '2026-12-30', 'SIM', 'ATIVO')"""
+           VALUES (4, 1, 'ESTAGIO', '2025-12-27', '2026-12-30', 'SIM', 'ATIVO')"""
     )
     conn.execute(
         "INSERT INTO unidades (centro, nome, teto_estagios, teto_bolsas) VALUES (?,?,?,?)",
