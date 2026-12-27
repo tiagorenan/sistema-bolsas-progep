@@ -212,6 +212,10 @@ def init_db():
         oficio          TEXT
     )""")
 
+    # Catálogo PROMULTI: idempotente e sem alterar tetos existentes.
+    from ..data.unidades_promulti import seed_unidades_promulti
+    seed_unidades_promulti(conn)
+
     if os.environ.get("DATABASE_URL"):
         c.execute("ALTER TABLE public.usuarios_sistema ENABLE ROW LEVEL SECURITY")
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.usuarios_sistema FROM anon, authenticated")
