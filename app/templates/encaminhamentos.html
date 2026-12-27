@@ -1,16 +1,63 @@
 {% extends "base.html" %}
-{% block title %}Departamentos e retornos – SUGEB{% endblock %}
-{% block page_title %}Comunicação com departamentos{% endblock %}
+{% block title %}Envios e retornos – SUGEB{% endblock %}
+{% block page_title %}Envios e retornos{% endblock %}
 {% block content %}
-<div class="page-intro"><h2>Painel de encaminhamentos</h2><p>Veja o que foi enviado a cada departamento, prepare a relação de candidatos e acompanhe aprovação, análise ou rejeição.</p></div>
-<div class="row g-3 mb-4">{% for d in departamentos %}<div class="col-12 col-xl-6"><div class="card h-100"><div class="card-header d-flex justify-content-between"><strong>{{ d.centro }} — {{ d.nome }}</strong><span class="badge text-bg-primary">{{ d.pendentes }} pendente(s)</span></div><div class="card-body">
-<p class="mb-1"><strong>Responsável:</strong> {{ d.responsavel_nome or 'Não informado' }}</p><p><strong>E-mail:</strong> {{ d.responsavel_email or 'Não informado' }}</p>
-<div class="d-flex gap-3 small mb-3"><span class="text-success">Aprovados: {{ d.aprovados }}</span><span class="text-danger">Rejeitados: {{ d.rejeitados }}</span></div>
-<div class="d-flex flex-wrap gap-2"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.exportar_relacao_departamento',uid=d.id) }}"><i class="bi bi-file-earmark-excel me-1"></i>Baixar relação XLSX</a>
-{% if d.responsavel_email %}<a class="btn btn-sm btn-outline-secondary" href="mailto:{{ d.responsavel_email }}?subject={{ ('Candidatos encaminhados - ' ~ d.nome)|urlencode }}&body={{ ('Prezados, segue a relação de candidatos encaminhados para análise. Acesse o SUGEB para registrar o retorno.')|urlencode }}"><i class="bi bi-envelope me-1"></i>Preparar e-mail</a>{% endif %}</div>
-<small class="text-muted d-block mt-2">O botão prepara uma mensagem no seu aplicativo de e-mail; não envia automaticamente.</small></div></div></div>{% endfor %}</div>
-<div class="card"><div class="card-header">Histórico de envios e respostas</div><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Data</th><th>Candidato / CPF</th><th>Curso</th><th>Departamento</th><th>Vaga</th><th>Status</th><th>Atualizar retorno</th></tr></thead><tbody>
-{% for e in historico %}<tr><td>{{ e.data_envio|fmt_date }}</td><td><strong>{{ e.candidato }}</strong><br><small>{{ e.cpf }}</small></td><td>{{ e.curso }}</td><td>{{ e.centro }}<br><small>{{ e.unidade }}</small></td><td>{{ e.vaga or '—' }}</td><td><span class="badge {% if e.status=='APROVADO' %}text-bg-success{% elif e.status=='REJEITADO' %}text-bg-danger{% elif e.status=='EM_ANALISE' %}text-bg-warning{% else %}text-bg-primary{% endif %}">{{ {'ENVIADO':'Enviado','EM_ANALISE':'Em análise','APROVADO':'Aprovado','REJEITADO':'Rejeitado','DESISTIU':'Desistiu'}.get(e.status,e.status) }}</span></td>
-<td><form method="post" action="{{ url_for('main.atualizar_encaminhamento',eid=e.id) }}" class="d-flex gap-1"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="status" class="form-select form-select-sm"><option value="EM_ANALISE" {% if e.status=='EM_ANALISE' %}selected{% endif %}>Em análise</option><option value="APROVADO" {% if e.status=='APROVADO' %}selected{% endif %}>Aprovado</option><option value="REJEITADO" {% if e.status=='REJEITADO' %}selected{% endif %}>Rejeitado</option><option value="DESISTIU" {% if e.status=='DESISTIU' %}selected{% endif %}>Desistiu</option></select><button class="btn btn-sm btn-outline-primary">Salvar</button></form></td></tr>
-{% else %}<tr><td colspan="7" class="text-center text-muted py-4">Ainda não há encaminhamentos.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="page-intro"><h2>Departamentos com candidatos pendentes</h2><p>Os departamentos sem pré-encaminhamentos pendentes ficam ocultos. Prepare o e-mail, acompanhe a resposta e registre a decisão.</p></div>
+<div class="row g-3 mb-4">
+{% for d in departamentos %}<div class="col-12 col-xl-6"><div class="card h-100">
+<div class="card-header d-flex justify-content-between align-items-center"><div><strong>{{ d.centro }} — {{ d.nome }}</strong><div class="small text-muted">{{ d.responsavel_nome or 'Responsável não informado' }}{% if d.responsavel_email %} · {{ d.responsavel_email }}{% endif %}</div></div><span class="badge text-bg-primary">{{ d.pendentes }} pendente(s)</span></div>
+<div class="card-body">
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <button type="button" class="btn btn-sm btn-ufpe" onclick="copiarMensagem('email-{{ d.id }}',this)"><i class="bi bi-clipboard me-1"></i>Copiar texto do e-mail</button>
+    <a class="btn btn-sm btn-outline-success" href="{{ url_for('main.exportar_relacao_departamento',uid=d.id) }}"><i class="bi bi-file-earmark-excel me-1"></i>Baixar relação (.xlsx)</a>
+  </div>
+  <textarea id="email-{{ d.id }}" class="form-control form-control-sm mb-3" rows="7" readonly>Prezados(as),
+
+Encaminhamos para análise os seguintes candidatos interessados em oportunidade neste departamento — {{ d.nome }} ({{ d.centro }}):
+
+{% for c in d.candidatos %}• {{ c.nome }} | Curso: {{ c.curso }} | Período: {{ c.periodo or 'Não informado' }} | Contato: {{ c.email or c.contatos or 'Não informado' }}
+{% endfor %}
+Solicitamos, por gentileza, que informem o resultado da análise para registro no SUGEB.
+
+Atenciosamente,
+Setor responsável — PROGEP / UFPE</textarea>
+  <div class="small text-muted mb-2">Candidatos pré-encaminhados</div>
+  {% for c in d.candidatos %}<div class="border rounded-3 p-3 mb-2">
+    <div class="fw-semibold">{{ c.nome }}</div><div class="small text-muted">{{ c.curso }} · {{ c.periodo or 'Período não informado' }} · {{ c.email or c.contatos or 'Contato não informado' }}</div>
+    <div class="d-flex flex-wrap gap-2 align-items-end mt-3">
+      <form method="post" action="{{ url_for('main.atualizar_encaminhamento',eid=c.encaminhamento_id) }}" class="d-flex flex-wrap gap-2 align-items-end">
+        <input type="hidden" name="status" value="APROVADO">
+        <div><label class="form-label small mb-1">Início do vínculo</label><input type="date" name="data_inicio" class="form-control form-control-sm" required></div>
+        <div><label class="form-label small mb-1">Bolsa (R$)</label><input type="number" min="0" step="0.01" name="valor_bolsa" class="form-control form-control-sm" placeholder="0,00" style="max-width:115px"></div>
+        <button class="btn btn-sm btn-success" type="submit"><i class="bi bi-check-lg me-1"></i>Aprovar</button>
+      </form>
+      <form method="post" action="{{ url_for('main.atualizar_encaminhamento',eid=c.encaminhamento_id) }}" onsubmit="return confirm('Registrar a rejeição deste departamento e devolver o candidato à fila de disponíveis?')">
+        <input type="hidden" name="status" value="REJEITADO"><button class="btn btn-sm btn-outline-danger"><i class="bi bi-x-lg me-1"></i>Rejeitar</button>
+      </form>
+    </div>
+  </div>{% endfor %}
+</div></div></div>{% else %}
+<div class="col-12"><div class="card"><div class="card-body text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>Nenhum departamento possui candidatos pré-encaminhados pendentes.</div></div></div>
+{% endfor %}
+</div>
+<div class="card"><div class="card-header">Histórico de envios e retornos</div><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Data</th><th>Candidato</th><th>Curso</th><th>Departamento</th><th>Status</th></tr></thead><tbody>
+{% for e in historico %}<tr><td>{{ e.data_envio|fmt_date }}</td><td><strong>{{ e.candidato }}</strong><div class="small text-muted">{{ e.cpf }}</div></td><td>{{ e.curso }}</td><td>{{ e.centro }}<div class="small text-muted">{{ e.unidade }}</div></td><td><span class="badge {% if e.status=='APROVADO' %}text-bg-success{% elif e.status=='REJEITADO' %}text-bg-danger{% elif e.status=='EM_ANALISE' %}text-bg-warning{% else %}text-bg-primary{% endif %}">{{ {'ENVIADO':'Pré-encaminhado','EM_ANALISE':'Em análise','APROVADO':'Aprovado','REJEITADO':'Rejeitado','DESISTIU':'Desistiu'}.get(e.status,e.status) }}</span></td></tr>
+{% else %}<tr><td colspan="5" class="text-center text-muted py-4">Ainda não há registros.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+function copiarMensagem(id,botao){
+  const campo=document.getElementById(id);
+  if(!campo)return;
+  const texto=campo.value;
+  if(navigator.clipboard&&window.isSecureContext){
+    navigator.clipboard.writeText(texto).then(()=>{const original=botao.innerHTML;botao.innerHTML='<i class="bi bi-check2 me-1"></i>Copiado';setTimeout(()=>botao.innerHTML=original,1800);}).catch(()=>copiarFallback(campo,botao));
+  }else{copiarFallback(campo,botao);}
+}
+function copiarFallback(campo,botao){
+  campo.focus();campo.select();
+  try{document.execCommand('copy');const original=botao.innerHTML;botao.textContent='Copiado';setTimeout(()=>botao.innerHTML=original,1800);}
+  catch(e){alert('Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.');}
+}
+</script>
 {% endblock %}
