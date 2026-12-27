@@ -116,7 +116,7 @@ def candidatos():
     modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     curso = request.args.get("curso", "")
     nome = request.args.get("nome", "").strip()
-    cpf = re.sub(r"\\D", "", request.args.get("cpf", ""))
+    cpf = re.sub(r"\D", "", request.args.get("cpf", ""))
     filtro = request.args.get("situacao", "disponiveis")
     q = """SELECT cd.*,
              (SELECT e.status FROM encaminhamentos e WHERE e.candidato_id=cd.id ORDER BY e.id DESC LIMIT 1) AS ultimo_status,
