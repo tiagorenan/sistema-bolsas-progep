@@ -42,6 +42,7 @@
             {% elif prazo.cor_prazo == 'CINZA_AZULADO' %}<span class="badge" style="background:#64748b">Cinza azulado · Aguardando desligamento</span>
             {% else %}<span class="badge bg-secondary">Cinza · Conferir cadastro</span>{% endif %}
             <span class="small text-muted ms-2">Limite inicial: {{ prazo.data_limite_inicial | fmt_date }} · Limite máximo: {{ prazo.data_limite_maximo | fmt_date }}</span>
+            {% if prazo.alerta_critico %}<span class="badge text-bg-danger ms-2">Alerta crítico · {{ regra.alerta_dias_2 }} dias</span>{% endif %}
           </div></div>
           {% endif %}
           <div class="col-md-3"><small class="text-muted">Banco</small><div>{{ ct.banco or '—' }}</div></div>
