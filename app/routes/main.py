@@ -3,7 +3,7 @@ import os, openpyxl
 from datetime import datetime
 
 # Importações dos módulos auxiliares
-from ..models.models import (get_conn, calcular_alertas, cpf_ativo_em_outro_setor, vagas_disponiveis)
+from ..models.models import (get_conn, calcular_alertas, calcular_prazos, _adicionar_meses, cpf_ativo_em_outro_setor, vagas_disponiveis)
 from ..utils.exports_module import (gerar_planilha_pagamento_estagios, gerar_planilha_pagamento_bolsas,
                             gerar_declaracao_vinculo, gerar_declaracao_orientador)
 
@@ -59,10 +59,19 @@ def dashboard():
         FROM unidades u LEFT JOIN contratos ct ON ct.unidade_id=u.id
         GROUP BY u.centro ORDER BY u.centro
     """, (modalidade, modalidade)).fetchall()
-    alertas = [item for item in calcular_alertas() if item["modalidade"] == modalidade]
+    prazos = calcular_prazos(modalidade)
+    resumo_prazos = {
+        "VERDE": sum(1 for item in prazos if item["cor_prazo"] == "VERDE"),
+        "AMARELO": sum(1 for item in prazos if item["cor_prazo"] == "AMARELO"),
+        "LARANJA": sum(1 for item in prazos if item["cor_prazo"] == "LARANJA"),
+        "VERMELHO": sum(1 for item in prazos if item["cor_prazo"] == "VERMELHO"),
+        "ROXO": sum(1 for item in prazos if item["cor_prazo"] == "ROXO"),
+        "CINZA": sum(1 for item in prazos if item["cor_prazo"] == "CINZA"),
+    }
     conn.close()
     return render_template("dashboard.html", stats=stats, ocupacao=ocupacao,
-                           alertas=alertas, modalidade=modalidade)
+                           alertas=[item for item in prazos if item["cor_prazo"] not in ("VERDE", "ROXO")],
+                           prazos=prazos, resumo_prazos=resumo_prazos, modalidade=modalidade)
 
 # --- CANDIDATOS ---
 @main_bp.route("/candidatos")
@@ -127,8 +136,18 @@ def contratos():
     if nome:
         q += " AND cd.nome LIKE ?"
         params.append(f"%{nome}%")
-    lista = conn.execute(q + " ORDER BY cd.nome", params).fetchall()
+    registros = conn.execute(q + " ORDER BY cd.nome", params).fetchall()
     conn.close()
+    prazos_por_id = {item["id"]: item for item in calcular_prazos(modalidade)}
+    lista = []
+    for registro in registros:
+        item = dict(registro)
+        prazo = prazos_por_id.get(item["id"], {})
+        item.update({k: prazo.get(k) for k in (
+            "cor_prazo", "situacao_prazo", "dias_restantes",
+            "data_limite_inicial", "data_limite_maximo", "data_limite_atual"
+        )})
+        lista.append(item)
     return render_template("contratos.html", lista=lista, modalidade=modalidade,
                            status_sel=status, nome_sel=nome)
 
@@ -151,7 +170,8 @@ def detalhe_contrato(cid):
         "SELECT * FROM frequencias WHERE contrato_id=? ORDER BY mes_ref DESC", (cid,)
     ).fetchall()
     conn.close()
-    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias)
+    prazo = next((item for item in calcular_prazos(modalidade) if item["id"] == cid), None)
+    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, prazo=prazo)
 
 
 @main_bp.route("/contratos/<int:cid>/declaracao/<tipo>")
@@ -223,9 +243,10 @@ def novo_contrato():
                      valor_bolsa, aux_transporte, banco, agencia, conta, 
                      tipo_bolsa, processo, retroativo, obs_retroativo, observacoes, status)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ATIVO')
-                """, (candidato["id"], unidade_id, modalidade, f["data_inicio"], f.get("data_fim"),
+                """, (candidato["id"], unidade_id, modalidade, f["data_inicio"],
+                      f.get("data_fim") or _adicionar_meses(datetime.strptime(f["data_inicio"], "%Y-%m-%d").date(), 12).isoformat(),
                       f.get("valor_bolsa", 0), f.get("aux_transporte", 0), f.get("banco"),
-                      f.get("agencia"), f.get("conta"), f.get("tipo_bolsa"), 
+                      f.get("agencia"), f.get("conta"), f.get("tipo_bolsa"),
                       f.get("processo"), f.get("retroativo", 0), f.get("obs_retroativo"), f.get("observacoes")))
                 conn.commit()
                 flash("Contrato registrado com sucesso!", "success")
