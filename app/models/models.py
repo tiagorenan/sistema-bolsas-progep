@@ -320,8 +320,14 @@ def obter_regra_prazo(modalidade, conn=None, contrato=None):
             "alerta_dias_1": 30, "alerta_dias_2": 15,
         }
         if contrato:
-            for key in ("vigencia_inicial_meses", "prorrogacao_meses", "limite_maximo_meses", "alerta_dias_1", "alerta_dias_2"):
-                override_key = "prazo_" + key if key in ("vigencia_inicial_meses", "prorrogacao_meses", "limite_maximo_meses") else key
+            override_columns = {
+                "vigencia_inicial_meses": "prazo_inicial_meses",
+                "prorrogacao_meses": "prazo_prorrogacao_meses",
+                "limite_maximo_meses": "prazo_maximo_meses",
+                "alerta_dias_1": "alerta_dias_1",
+                "alerta_dias_2": "alerta_dias_2",
+            }
+            for key, override_key in override_columns.items():
                 value = contrato.get(override_key) if hasattr(contrato, "get") else contrato[override_key]
                 if value is not None:
                     regra[key] = int(value)
