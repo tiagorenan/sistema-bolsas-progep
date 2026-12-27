@@ -119,6 +119,7 @@ def candidatos():
     cpf = re.sub(r"\\D", "", request.args.get("cpf", ""))
     filtro = request.args.get("situacao", "disponiveis")
     q = """SELECT cd.*,
+             (SELECT e.status FROM encaminhamentos e WHERE e.candidato_id=cd.id ORDER BY e.id DESC LIMIT 1) AS ultimo_status,
              (SELECT COUNT(*) FROM convocacoes cv WHERE cv.candidato_id=cd.id) AS total_conv,
              (SELECT COUNT(*) FROM rejeicoes r WHERE r.candidato_id=cd.id) AS total_rej
            FROM candidatos cd WHERE cd.modalidade=?"""
