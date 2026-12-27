@@ -1,5 +1,5 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, abort, session
-import os, openpyxl
+import os, re, openpyxl
 from datetime import datetime, date, date
 
 # Importações dos módulos auxiliares
@@ -79,15 +79,17 @@ def candidatos():
     conn = get_conn()
     modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     curso = request.args.get("curso", "")
-    nome = request.args.get("nome", "")
+    nome = request.args.get("nome", "").strip()
+    cpf = re.sub(r"\D", "", request.args.get("cpf", ""))
     q = "SELECT cd.*, (SELECT COUNT(*) FROM convocacoes cv WHERE cv.candidato_id = cd.id) AS total_conv, (SELECT COUNT(*) FROM rejeicoes r WHERE r.candidato_id = cd.id) AS total_rej FROM candidatos cd WHERE cd.modalidade = ?"
     params = [modalidade]
+    if cpf: q += " AND REPLACE(REPLACE(REPLACE(cd.cpf, '.', ''), '-', ''), '/', '') LIKE ?"; params.append(f"%{cpf}%")
+    elif nome: q += " AND cd.nome LIKE ?"; params.append(f"%{nome}%")
     if curso: q += " AND cd.curso LIKE ?"; params.append(f"%{curso}%")
-    if nome: q += " AND cd.nome LIKE ?"; params.append(f"%{nome}%")
     lista = conn.execute(q, params).fetchall()
     cursos = [r[0] for r in conn.execute("SELECT DISTINCT curso FROM candidatos WHERE modalidade=? ORDER BY curso", (modalidade,)).fetchall()]
     conn.close()
-    return render_template("candidatos.html", lista=lista, modalidade=modalidade, cursos=cursos, curso_sel=curso, nome_sel=nome)
+    return render_template("candidatos.html", lista=lista, modalidade=modalidade, cursos=cursos, curso_sel=curso, nome_sel=nome, cpf_sel=request.args.get('cpf', ''))
 
 @main_bp.route("/candidatos/novo", methods=["GET", "POST"])
 def novo_candidato():
@@ -726,3 +728,206 @@ def encerrar_contrato(cid):
     finally:
         conn.close()
     return redirect(request.referrer or url_for('main.contratos'))
+# ── Organização operacional: fila, encaminhamentos e acompanhamento ──
+def _modalidade_operacional():
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    return role
+
+
+@main_bp.route("/candidatos/nao-encaminhados")
+def candidatos_nao_encaminhados():
+    modalidade = _modalidade_operacional()
+    conn = get_conn()
+    lista = conn.execute("""
+        SELECT cd.* FROM candidatos cd
+        WHERE cd.modalidade=?
+          AND NOT EXISTS (
+            SELECT 1 FROM encaminhamentos e
+            WHERE e.candidato_id=cd.id
+              AND e.status IN ('ENVIADO','EM_ANALISE','APROVADO')
+          )
+        ORDER BY cd.data_inscricao, cd.nome
+    """, (modalidade,)).fetchall()
+    unidades = conn.execute("SELECT id, centro, nome FROM unidades ORDER BY centro,nome").fetchall()
+    vagas = conn.execute("SELECT id, unidade_id, descricao FROM vagas WHERE modalidade=? AND status IN ('ABERTA','EM_SELECAO') ORDER BY id DESC", (modalidade,)).fetchall()
+    conn.close()
+    return render_template("nao_encaminhados.html", lista=lista, unidades=unidades, vagas=vagas, modalidade=modalidade)
+
+
+@main_bp.route("/candidatos/encaminhar", methods=["POST"])
+def encaminhar_candidatos():
+    modalidade = _modalidade_operacional()
+    ids = [int(x) for x in request.form.getlist("candidato_ids") if x.isdigit()]
+    unidade_id = request.form.get("unidade_id", type=int)
+    vaga_id = request.form.get("vaga_id", type=int)
+    if not ids or not unidade_id:
+        flash("Selecione ao menos um candidato e um departamento.", "warning")
+        return redirect(url_for("main.candidatos_nao_encaminhados"))
+    conn = get_conn()
+    unidade = conn.execute("SELECT id FROM unidades WHERE id=?", (unidade_id,)).fetchone()
+    if not unidade:
+        conn.close()
+        abort(404)
+    if vaga_id:
+        vaga = conn.execute("SELECT id FROM vagas WHERE id=? AND unidade_id=? AND modalidade=?", (vaga_id, unidade_id, modalidade)).fetchone()
+        if not vaga:
+            conn.close()
+            abort(400)
+    enviados = 0
+    try:
+        for candidato_id in ids:
+            candidato = conn.execute("SELECT id FROM candidatos WHERE id=? AND modalidade=?", (candidato_id, modalidade)).fetchone()
+            if not candidato:
+                continue
+            aberto = conn.execute("SELECT id FROM encaminhamentos WHERE candidato_id=? AND status IN ('ENVIADO','EM_ANALISE','APROVADO')", (candidato_id,)).fetchone()
+            if aberto:
+                continue
+            conn.execute("""
+                INSERT INTO encaminhamentos
+                (candidato_id, unidade_id, vaga_id, modalidade, status, data_envio, observacao)
+                VALUES (?,?,?,?, 'ENVIADO', ?, ?)
+            """, (candidato_id, unidade_id, vaga_id, modalidade, date.today().isoformat(), request.form.get("observacao","").strip()))
+            enviados += 1
+        if vaga_id and enviados:
+            conn.execute("UPDATE vagas SET status='EM_SELECAO' WHERE id=? AND status='ABERTA'", (vaga_id,))
+        conn.commit()
+        flash(f"{enviados} candidato(s) encaminhado(s). Eles saíram da fila e agora aparecem no acompanhamento do departamento.", "success")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível concluir os encaminhamentos.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.encaminhamentos"))
+
+
+@main_bp.route("/encaminhamentos")
+def encaminhamentos():
+    modalidade = _modalidade_operacional()
+    conn = get_conn()
+    departamentos = conn.execute("""
+        SELECT u.id, u.centro, u.nome, u.responsavel_nome, u.responsavel_email,
+          COUNT(CASE WHEN e.status IN ('ENVIADO','EM_ANALISE') THEN 1 END) AS pendentes,
+          COUNT(CASE WHEN e.status='APROVADO' THEN 1 END) AS aprovados,
+          COUNT(CASE WHEN e.status='REJEITADO' THEN 1 END) AS rejeitados
+        FROM unidades u LEFT JOIN encaminhamentos e
+          ON e.unidade_id=u.id AND e.modalidade=?
+        GROUP BY u.id,u.centro,u.nome,u.responsavel_nome,u.responsavel_email
+        ORDER BY u.centro,u.nome
+    """, (modalidade,)).fetchall()
+    historico = conn.execute("""
+        SELECT e.*, cd.nome AS candidato, cd.cpf, cd.curso, u.nome AS unidade,
+               u.centro, v.descricao AS vaga
+        FROM encaminhamentos e
+        JOIN candidatos cd ON cd.id=e.candidato_id
+        JOIN unidades u ON u.id=e.unidade_id
+        LEFT JOIN vagas v ON v.id=e.vaga_id
+        WHERE e.modalidade=?
+        ORDER BY e.data_envio DESC,e.id DESC
+    """, (modalidade,)).fetchall()
+    conn.close()
+    return render_template("encaminhamentos.html", departamentos=departamentos, historico=historico, modalidade=modalidade)
+
+
+@main_bp.route("/encaminhamentos/<int:eid>/status", methods=["POST"])
+def atualizar_encaminhamento(eid):
+    modalidade = _modalidade_operacional()
+    status = request.form.get("status")
+    permitidos = {"EM_ANALISE", "APROVADO", "REJEITADO", "DESISTIU"}
+    if status not in permitidos:
+        abort(400)
+    conn = get_conn()
+    row = conn.execute("SELECT id, vaga_id FROM encaminhamentos WHERE id=? AND modalidade=?", (eid, modalidade)).fetchone()
+    if not row:
+        conn.close()
+        abort(404)
+    conn.execute("UPDATE encaminhamentos SET status=?, data_resposta=?, observacao_resposta=? WHERE id=?",
+                 (status, date.today().isoformat(), request.form.get("observacao","").strip(), eid))
+    if row["vaga_id"] and status in ("APROVADO","REJEITADO","DESISTIU"):
+        conn.execute("UPDATE vagas SET status=? WHERE id=?",
+                     ("OCUPADA" if status=="APROVADO" else "ABERTA", row["vaga_id"]))
+    conn.commit()
+    conn.close()
+    flash("Retorno do departamento atualizado. O histórico do encaminhamento foi preservado.", "success")
+    return redirect(url_for("main.encaminhamentos"))
+
+
+@main_bp.route("/departamentos/contato/<int:uid>", methods=["POST"])
+def atualizar_contato_departamento(uid):
+    _modalidade_operacional()
+    conn = get_conn()
+    cursor = conn.execute("UPDATE unidades SET responsavel_nome=?, responsavel_email=? WHERE id=?",
+        (request.form.get("responsavel_nome","").strip(), request.form.get("responsavel_email","").strip(), uid))
+    if cursor.rowcount == 0:
+        conn.close()
+        abort(404)
+    conn.commit()
+    conn.close()
+    flash("Contato do departamento atualizado.", "success")
+    return redirect(url_for("main.unidades"))
+
+
+@main_bp.route("/departamentos/<int:uid>/relacao.xlsx")
+def exportar_relacao_departamento(uid):
+    modalidade = _modalidade_operacional()
+    conn = get_conn()
+    unidade = conn.execute("SELECT centro,nome FROM unidades WHERE id=?", (uid,)).fetchone()
+    if not unidade:
+        conn.close()
+        abort(404)
+    rows = conn.execute("""
+        SELECT cd.nome,cd.cpf,cd.curso,cd.periodo,cd.email,cd.contatos,e.status,e.data_envio
+        FROM encaminhamentos e JOIN candidatos cd ON cd.id=e.candidato_id
+        WHERE e.unidade_id=? AND e.modalidade=?
+        ORDER BY e.data_envio,cd.nome
+    """, (uid,modalidade)).fetchall()
+    conn.close()
+    from openpyxl import Workbook
+    from io import BytesIO
+    wb=Workbook(); ws=wb.active; ws.title="Candidatos encaminhados"
+    ws.append(["Centro","Departamento","Nome","CPF","Curso","Período","E-mail","Contato","Status","Data do envio"])
+    for r in rows:
+        ws.append([unidade["centro"],unidade["nome"],r["nome"],r["cpf"],r["curso"],r["periodo"],r["email"],r["contatos"],r["status"],r["data_envio"]])
+    output=BytesIO(); wb.save(output); output.seek(0)
+    return send_file(output,as_attachment=True,download_name=f"relacao_departamento_{uid}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@main_bp.route("/vinculos/ativos")
+def vinculos_ativos():
+    modalidade = _modalidade_operacional()
+    conn = get_conn()
+    rows = conn.execute("""
+        SELECT ct.id,ct.data_inicio,ct.data_fim,ct.renovacao,ct.valor_bolsa,
+               cd.nome,cd.cpf,cd.curso,u.nome AS unidade,u.centro
+        FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+        JOIN unidades u ON u.id=ct.unidade_id
+        WHERE ct.modalidade=? AND ct.status='ATIVO'
+        ORDER BY u.centro,u.nome,cd.nome
+    """, (modalidade,)).fetchall()
+    conn.close()
+    prazos={x["id"]:x for x in calcular_prazos(modalidade)}
+    lista=[]
+    for row in rows:
+        item=dict(row); item.update({k:prazos.get(item["id"],{}).get(k) for k in ("cor_prazo","situacao_prazo","data_limite_atual","data_limite_maximo","dias_restantes")}); lista.append(item)
+    return render_template("vinculos_ativos.html",lista=lista,modalidade=modalidade)
+
+
+@main_bp.route("/contratos/encerrados")
+def contratos_encerrados():
+    modalidade = _modalidade_operacional()
+    cpf = re.sub(r"\D","",request.args.get("cpf",""))
+    nome = request.args.get("nome","").strip()
+    conn=get_conn()
+    q="""SELECT ct.id,ct.data_inicio,ct.data_termino,ct.motivo_termino,cd.nome,cd.cpf,cd.curso,u.nome AS unidade,u.centro
+         FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+         JOIN unidades u ON u.id=ct.unidade_id WHERE ct.modalidade=? AND ct.status='ENCERRADO'"""
+    params=[modalidade]
+    if cpf:
+        q+=" AND REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/','') LIKE ?"; params.append(f"%{cpf}%")
+    elif nome:
+        q+=" AND cd.nome LIKE ?"; params.append(f"%{nome}%")
+    rows=conn.execute(q+" ORDER BY ct.data_termino DESC,cd.nome",params).fetchall()
+    conn.close()
+    return render_template("contratos_encerrados.html",lista=rows,cpf_sel=request.args.get("cpf",""),nome_sel=nome,modalidade=modalidade)
