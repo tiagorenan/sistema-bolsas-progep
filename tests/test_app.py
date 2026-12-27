@@ -737,3 +737,87 @@ def test_estagio_dashboard_compact_cards_and_deadline_filters(tmp_path, monkeypa
     assert renewed.status_code == 200
     assert b"Renewed Intern" in renewed.data
     assert b"Candidate In Queue" not in renewed.data
+
+
+def test_fake_cpf_candidate_can_be_pre_forwarded_and_rejected_back_to_queue(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,periodo,email,modalidade,data_inscricao)
+           VALUES ('Candidato Teste','00000000000','Computação','3º','teste@example.com','ESTAGIO','2026-12-01')"""
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    page = client.get("/candidatos")
+    assert b"Candidato Teste" in page.data
+    forwarded = client.post("/candidatos/encaminhar", data={
+        "candidato_id": "3", "unidade_id": "1",
+    })
+    assert forwarded.status_code == 302
+    assert client.get("/candidatos").data.find(b"Candidato Teste") == -1
+    assert b"Candidato Teste" in client.get("/encaminhamentos").data
+
+    conn = models.get_conn()
+    encaminhamento = conn.execute(
+        "SELECT id,status FROM encaminhamentos WHERE candidato_id=3"
+    ).fetchone()
+    conn.close()
+    assert encaminhamento["status"] == "ENVIADO"
+
+    rejected = client.post(f"/encaminhamentos/{encaminhamento['id']}/status", data={
+        "status": "REJEITADO", "observacao": "Sem vaga neste momento",
+    })
+    assert rejected.status_code == 302
+    assert b"Candidato Teste" in client.get("/candidatos").data
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM rejeicoes WHERE candidato_id=3").fetchone()[0] == 1
+    conn.close()
+
+
+def test_approval_requires_start_date_and_creates_active_contract(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Candidata Aprovada','00000000000','Computação','ESTAGIO','2026-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO encaminhamentos (candidato_id,unidade_id,modalidade,status,data_envio)
+           VALUES (3,1,'ESTAGIO','ENVIADO','2026-12-01')"""
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    missing = client.post("/encaminhamentos/1/status", data={"status": "APROVADO"}, follow_redirects=True)
+    assert "Informe a data de início".encode() in missing.data
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE candidato_id=3").fetchone()[0] == 0
+    conn.close()
+
+    approved = client.post("/encaminhamentos/1/status", data={
+        "status": "APROVADO", "data_inicio": "2027-01-05", "valor_bolsa": "900",
+    })
+    assert approved.status_code == 302
+    conn = models.get_conn()
+    contrato = conn.execute(
+        "SELECT status,data_inicio,valor_bolsa FROM contratos WHERE candidato_id=3"
+    ).fetchone()
+    assert contrato["status"] == "ATIVO"
+    assert contrato["data_inicio"] == "2027-01-05"
+    assert contrato["valor_bolsa"] == 900
+    conn.close()
