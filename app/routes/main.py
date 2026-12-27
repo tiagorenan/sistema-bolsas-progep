@@ -921,11 +921,18 @@ def confirmar_pendencia_renovacao(cid):
         mensagem = "Renovação confirmada. O prazo foi atualizado para o limite de 24 meses e o contador do próximo ciclo foi zerado."
     else:
         inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
-        limite_vigente = _adicionar_meses(inicio, 24 if (row["renovacao"] or "NAO").upper() == "SIM" else 12)
-        conn.execute("""
-            UPDATE contratos SET data_fim=COALESCE(data_fim,?)
-            WHERE id=? AND modalidade='ESTAGIO'
-        """, (limite_vigente.isoformat(), cid))
+        renovado = (row["renovacao"] or "NAO").upper() == "SIM"
+        limite_vigente = _adicionar_meses(inicio, 24 if renovado else 12)
+        if renovado:
+            conn.execute("""
+                UPDATE contratos SET data_fim=COALESCE(data_fim,?)
+                WHERE id=? AND modalidade='ESTAGIO'
+            """, (limite_vigente.isoformat(), cid))
+        else:
+            conn.execute("""
+                UPDATE contratos SET data_fim=?
+                WHERE id=? AND modalidade='ESTAGIO'
+            """, (limite_vigente.isoformat(), cid))
         conn.execute("""
             INSERT INTO avisos_renovacao
               (contrato_id,ciclo,quantidade,ultimo_envio_em,confirmacao,confirmada_em)
