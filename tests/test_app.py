@@ -821,3 +821,129 @@ def test_approval_requires_start_date_and_creates_active_contract(tmp_path, monk
     assert contrato["data_inicio"] == "2027-01-05"
     assert contrato["valor_bolsa"] == 900
     conn.close()
+
+
+def test_auto_extension_uses_configured_period_and_caps_at_maximum(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""UPDATE regras_prazo SET vigencia_inicial_meses=6,
+        prorrogacao_meses=3, limite_maximo_meses=12, alerta_dias_1=30, alerta_dias_2=15
+        WHERE modalidade='ESTAGIO'""")
+    conn.execute("UPDATE contratos SET data_inicio='2026-08-01',data_fim='2027-02-01' WHERE id=1")
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    response = client.post("/contratos/1/prorrogar", data={
+        "modo": "automatico", "documento_aditivo": "Aditivo teste",
+    })
+    assert response.status_code == 302
+    conn = models.get_conn()
+    row = conn.execute("SELECT data_fim,renovacao,observacoes FROM contratos WHERE id=1").fetchone()
+    conn.close()
+    assert row["data_fim"] == "2027-05-01"
+    assert row["renovacao"] == "SIM"
+    assert "Aditivo teste" in row["observacoes"]
+    prazo = next(x for x in models.calcular_prazos("ESTAGIO") if x["id"] == 1)
+    assert prazo["data_limite_inicial"] == "2027-02-01"
+    assert prazo["data_limite_maximo"] == "2027-08-01"
+    assert prazo["cor_prazo"] == "AZUL"
+
+
+def test_auto_extension_is_blocked_when_contract_reaches_configured_cap(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""UPDATE regras_prazo SET vigencia_inicial_meses=6,
+        prorrogacao_meses=3, limite_maximo_meses=12 WHERE modalidade='ESTAGIO'""")
+    conn.execute("""UPDATE contratos SET data_inicio='2026-08-01',
+        data_fim='2027-08-01',renovacao='SIM' WHERE id=1""")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    page = client.get("/contratos/1")
+    assert page.status_code == 200
+    assert "Não há mais prorrogação permitida".encode("utf-8") in page.data
+    result = client.post("/contratos/1/prorrogar", data={"modo":"automatico"}, follow_redirects=True)
+    assert result.status_code == 200
+    assert "já atingiu o limite máximo".encode("utf-8") in result.data
+    conn = models.get_conn()
+    row = conn.execute("SELECT data_fim FROM contratos WHERE id=1").fetchone()
+    conn.close()
+    assert row["data_fim"] == "2027-08-01"
+
+
+def test_contract_edit_updates_fields_and_recalculates_limits_from_new_start(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""UPDATE regras_prazo SET vigencia_inicial_meses=6,
+        prorrogacao_meses=3, limite_maximo_meses=12 WHERE modalidade='ESTAGIO'""")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    response = client.post("/contratos/1/editar", data={
+        "data_inicio":"2026-08-15", "unidade_id":"1", "data_fim":"",
+        "valor_bolsa":"1250", "aux_transporte":"180", "retroativo":"50",
+        "banco":"001", "agencia":"1234", "conta":"12345-6", "processo":"PROC-TESTE",
+        "email":"pessoa@example.com", "contatos":"81999990000",
+        "obs_retroativo":"Acerto", "observacoes":"Atualização cadastral",
+    })
+    assert response.status_code == 302
+    conn = models.get_conn()
+    row = conn.execute("""SELECT ct.data_inicio,ct.data_fim,ct.valor_bolsa,ct.aux_transporte,
+        ct.retroativo,ct.banco,ct.agencia,ct.conta,ct.processo,cd.email,cd.contatos
+        FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id WHERE ct.id=1""").fetchone()
+    conn.close()
+    assert row["data_inicio"] == "2026-08-15"
+    assert row["data_fim"] == "2027-02-15"
+    assert row["valor_bolsa"] == 1250
+    assert row["aux_transporte"] == 180
+    assert row["retroativo"] == 50
+    assert row["banco"] == "001"
+    assert row["agencia"] == "1234"
+    assert row["conta"] == "12345-6"
+    assert row["processo"] == "PROC-TESTE"
+    assert row["email"] == "pessoa@example.com"
+    assert row["contatos"] == "81999990000"
+    prazo = next(x for x in models.calcular_prazos("ESTAGIO") if x["id"] == 1)
+    assert prazo["data_limite_inicial"] == "2027-02-15"
+    assert prazo["data_limite_maximo"] == "2027-08-15"
+
+
+def test_manager_can_update_both_modality_deadline_rules(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "GESTOR"
+    page = client.get("/configuracoes/regras-prazo")
+    assert page.status_code == 200
+    response = client.post("/configuracoes/regras-prazo", data={
+        "estagio_vigencia_inicial_meses":"10",
+        "estagio_prorrogacao_meses":"5",
+        "estagio_limite_maximo_meses":"20",
+        "estagio_alerta_dias_1":"30",
+        "estagio_alerta_dias_2":"15",
+        "bolsa_vigencia_inicial_meses":"12",
+        "bolsa_prorrogacao_meses":"6",
+        "bolsa_limite_maximo_meses":"24",
+        "bolsa_alerta_dias_1":"45",
+        "bolsa_alerta_dias_2":"20",
+    })
+    assert response.status_code == 302
+    conn = models.get_conn()
+    estagio = conn.execute("SELECT * FROM regras_prazo WHERE modalidade='ESTAGIO'").fetchone()
+    bolsa = conn.execute("SELECT * FROM regras_prazo WHERE modalidade='BOLSA'").fetchone()
+    conn.close()
+    assert estagio["vigencia_inicial_meses"] == 10
+    assert estagio["prorrogacao_meses"] == 5
+    assert estagio["limite_maximo_meses"] == 20
+    assert bolsa["prorrogacao_meses"] == 6
+    assert bolsa["alerta_dias_1"] == 45
