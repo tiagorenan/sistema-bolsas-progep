@@ -406,7 +406,8 @@ def calcular_prazos(modalidade=None):
             prorrogado = (item.get("renovacao") or "NAO").upper() == "SIM"
             try:
                 limite_informado = datetime.strptime(item["data_fim"], "%Y-%m-%d").date() if item.get("data_fim") else (limite_maximo if prorrogado else limite_inicial)
-                limite_atual = min(limite_informado, limite_maximo)
+                limite_etapa = limite_maximo if prorrogado else limite_inicial
+                limite_atual = min(limite_informado, limite_etapa)
             except (TypeError, ValueError):
                 limite_atual = limite_maximo if prorrogado else limite_inicial
 
