@@ -242,7 +242,9 @@ def detalhe_contrato(cid):
     try:
         inicio = datetime.strptime(ct["data_inicio"], "%Y-%m-%d").date()
         maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
-        atual = datetime.strptime(ct["data_fim"], "%Y-%m-%d").date() if ct["data_fim"] else _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
+        limite_etapa = maximo if (ct["renovacao"] or "NAO").upper() == "SIM" else _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
+        informado = datetime.strptime(ct["data_fim"], "%Y-%m-%d").date() if ct["data_fim"] else limite_etapa
+        atual = min(informado, limite_etapa)
         pode_prorrogar = ct["status"] == "ATIVO" and atual < maximo
         limite_maximo_iso = maximo.isoformat()
     except (TypeError, ValueError):
@@ -334,7 +336,9 @@ def prorrogar_contrato(cid):
         regra = obter_regra_prazo(modalidade, conn=conn, contrato=dict(contrato))
         limite_maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
         limite_inicial = _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
-        data_atual = datetime.strptime(contrato["data_fim"], "%Y-%m-%d").date() if contrato["data_fim"] else limite_inicial
+        limite_etapa = limite_maximo if (contrato["renovacao"] or "NAO").upper() == "SIM" else limite_inicial
+        informado = datetime.strptime(contrato["data_fim"], "%Y-%m-%d").date() if contrato["data_fim"] else limite_etapa
+        data_atual = min(informado, limite_etapa)
         documento = request.form.get("documento_aditivo", "").strip()
         modo_manual = request.form.get("modo") == "manual" or (not request.form.get("modo") and bool(request.form.get("data_fim")))
 
