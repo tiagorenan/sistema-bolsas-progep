@@ -241,6 +241,18 @@ def init_db():
     c.execute("CREATE INDEX IF NOT EXISTS idx_encaminhamentos_fila ON encaminhamentos(modalidade,status,candidato_id)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_encaminhamentos_unidade ON encaminhamentos(modalidade,unidade_id,status)")
 
+
+    # Controle de avisos e confirmações dos contratos de estágio.
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS avisos_renovacao (
+        contrato_id INTEGER PRIMARY KEY REFERENCES contratos(id),
+        ciclo TEXT NOT NULL DEFAULT '12' CHECK(ciclo IN ('12','24')),
+        quantidade INTEGER NOT NULL DEFAULT 0,
+        ultimo_envio_em TEXT,
+        confirmacao TEXT CHECK(confirmacao IN ('RENOVACAO','ENCERRAMENTO')),
+        confirmada_em TEXT
+    )""")
+
     # Catálogo PROMULTI: idempotente e sem alterar tetos existentes.
     from ..data.unidades_promulti import seed_unidades_promulti
     seed_unidades_promulti(conn)
@@ -281,12 +293,17 @@ def calcular_prazos(modalidade=None):
     itens = []
     try:
         sql = """
-            SELECT ct.id, cd.nome, cd.cpf, cd.curso, u.nome AS unidade,
-                   u.centro, ct.data_inicio, ct.data_fim, ct.modalidade,
-                   ct.status, ct.renovacao
+            SELECT ct.id, ct.candidato_id, ct.processo, cd.nome, cd.cpf, cd.curso, u.nome AS unidade,
+                   u.centro, u.responsavel_email AS email_unidade,
+                   ct.data_inicio, ct.data_fim, ct.modalidade,
+                   ct.status, ct.renovacao,
+                   ar.ciclo AS ciclo_aviso, ar.quantidade AS quantidade_avisos,
+                   ar.ultimo_envio_em, ar.confirmacao AS confirmacao_centro,
+                   ar.confirmada_em
             FROM contratos ct
             JOIN candidatos cd ON cd.id = ct.candidato_id
             JOIN unidades u ON u.id = ct.unidade_id
+            LEFT JOIN avisos_renovacao ar ON ar.contrato_id=ct.id
             WHERE ct.status = 'ATIVO'
         """
         params = []
@@ -331,14 +348,16 @@ def calcular_prazos(modalidade=None):
             dias_atual = (limite_atual - hoje).days
             dias_maximo = (limite_maximo - hoje).days
 
-            if hoje > limite_maximo or hoje > limite_atual:
+            if (item.get("confirmacao_centro") or "") == "ENCERRAMENTO" and hoje < limite_maximo:
+                cor, situacao = "CINZA_AZULADO", "Aguardando desligamento confirmado"
+            elif hoje > limite_maximo or hoje > limite_atual:
                 cor, situacao = "VERMELHO", "Prazo encerrado"
             elif prorrogado and (0 <= dias_atual <= 30 or 0 <= dias_maximo <= 30):
                 cor, situacao = "LARANJA", "Limite máximo próximo"
             elif not prorrogado and 0 <= dias_atual <= 30:
                 cor, situacao = "AMARELO", "Renovação próxima"
             elif prorrogado:
-                cor, situacao = "ROXO", "Prorrogação registrada"
+                cor, situacao = "AZUL", "Prorrogação confirmada — 12 a 23 meses"
             else:
                 cor, situacao = "VERDE", "Vigência regular"
 
