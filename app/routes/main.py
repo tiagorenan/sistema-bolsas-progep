@@ -202,7 +202,7 @@ def prorrogar_contrato(cid):
             SET renovacao='SIM', data_fim=?,
                 observacoes=CASE
                     WHEN COALESCE(observacoes, '') = '' THEN ?
-                    ELSE observacoes || CHAR(10) || ?
+                    ELSE observacoes || ' | ' || ?
                 END
             WHERE id=? AND modalidade=?
         """, (novo_fim.isoformat(), observacao, observacao, cid, modalidade))
