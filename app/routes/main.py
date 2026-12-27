@@ -65,12 +65,13 @@ def dashboard():
         "AMARELO": sum(1 for item in prazos if item["cor_prazo"] == "AMARELO"),
         "LARANJA": sum(1 for item in prazos if item["cor_prazo"] == "LARANJA"),
         "VERMELHO": sum(1 for item in prazos if item["cor_prazo"] == "VERMELHO"),
-        "ROXO": sum(1 for item in prazos if item["cor_prazo"] == "ROXO"),
+        "AZUL": sum(1 for item in prazos if item["cor_prazo"] == "AZUL"),
+        "CINZA_AZULADO": sum(1 for item in prazos if item["cor_prazo"] == "CINZA_AZULADO"),
         "CINZA": sum(1 for item in prazos if item["cor_prazo"] == "CINZA"),
     }
     conn.close()
     return render_template("dashboard.html", stats=stats, ocupacao=ocupacao,
-                           alertas=[item for item in prazos if item["cor_prazo"] not in ("VERDE", "ROXO")],
+                           alertas=[item for item in prazos if item["cor_prazo"] not in ("VERDE", "AZUL", "CINZA_AZULADO")],
                            prazos=prazos, resumo_prazos=resumo_prazos, modalidade=modalidade)
 
 # --- CANDIDATOS ---
@@ -868,7 +869,7 @@ def confirmar_pendencia_renovacao(cid):
         SELECT id,data_inicio,status,renovacao FROM contratos
         WHERE id=? AND modalidade='ESTAGIO'
     """, (cid,)).fetchone()
-    if not row or row["status"] != "ATIVO":
+    if not row or row["status"] != "ATIVO" or (tipo == "RENOVACAO" and (row["renovacao"] or "NAO").upper() == "SIM"):
         conn.close()
         abort(404)
     hoje = date.today().isoformat()
