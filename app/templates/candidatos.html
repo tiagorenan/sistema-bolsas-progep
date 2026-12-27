@@ -7,7 +7,7 @@
   <div class="card-body">
     <div class="row g-2 align-items-end">
       <div class="col-md-3"><label class="form-label fw-semibold mb-1">Área</label><div class="form-control form-control-sm bg-light">{{ 'Estágios' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}</div></div>
-      <form method="get" class="col-md-6 d-flex gap-2">
+      <form method="get" class="col-md-7 d-flex gap-2 flex-wrap">
         <input type="hidden" name="modalidade" value="{{ modalidade }}">
         <select name="curso" class="form-select form-select-sm">
           <option value="">Todos os cursos</option>
@@ -15,8 +15,8 @@
           <option value="{{ c }}" {% if c==curso_sel %}selected{% endif %}>{{ c }}</option>
           {% endfor %}
         </select>
-        <input type="text" name="nome" class="form-control form-control-sm"
-               placeholder="Buscar por nome..." value="{{ nome_sel }}">
+        <input type="text" name="cpf" class="form-control form-control-sm" placeholder="CPF (prioritário)" value="{{ cpf_sel or '' }}" inputmode="numeric" style="max-width:180px">
+        <input type="text" name="nome" class="form-control form-control-sm" placeholder="Nome (alternativo)" value="{{ nome_sel }}">
         <button class="btn btn-sm btn-ufpe">Filtrar</button>
       </form>
       <div class="col-md-3 d-flex gap-2 justify-content-end">
