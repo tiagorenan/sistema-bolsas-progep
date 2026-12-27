@@ -736,6 +736,176 @@ def _modalidade_operacional():
     return role
 
 
+
+# ── Pendências de renovação e confirmações dos centros ──
+def _somente_estagios():
+    if session.get("role") != "ESTAGIO":
+        abort(403)
+
+
+def _mensagem_aviso_estagio(item, tipo, numero_aviso, data_limite):
+    nome = item["nome"]
+    cpf = item["cpf"]
+    unidade = item["unidade"]
+    centro = item["centro"]
+    processo = item.get("processo") or "Não informado"
+    aviso = {1: "1º aviso", 2: "2º aviso", 3: "3º aviso"}.get(numero_aviso, "aviso")
+    if tipo == "12":
+        assunto = f"[PROGEP/UFPE] Solicitação de Confirmação de Renovação de Estágio – {nome} ({aviso})"
+        corpo = (
+            f"Prezado(a) responsável pela unidade {unidade} ({centro}),\n\n"
+            f"Informamos que o Termo de Compromisso de Estágio de {nome} "
+            f"(CPF: {cpf}, Processo nº {processo}) completará 12 (doze) meses "
+            f"de vigência em {data_limite}.\n\n"
+            "Solicitamos a confirmação se haverá interesse na renovação "
+            "(prorrogação) do contrato por mais 12 meses ou se o vínculo será "
+            "encerrado na data prevista, para que possamos dar o devido "
+            "andamento administrativo junto à folha de pagamento.\n\n"
+            "Atenciosamente,\nSetor de Estágios – PROGEP / UFPE"
+        )
+    else:
+        assunto = f"[PROGEP/UFPE] Aviso de Encerramento de Estágio (Limite Legal de 24 meses) – {nome} ({aviso})"
+        corpo = (
+            f"Prezado(a) responsável pela unidade {unidade} ({centro}),\n\n"
+            f"Comunicamos que o Termo de Compromisso de Estágio de {nome} "
+            f"(CPF: {cpf}, Processo nº {processo}) atingirá o limite máximo "
+            f"de 24 (vinte e quatro) meses em {data_limite}, não sendo permitida "
+            "nova prorrogação conforme a legislação vigente (Lei nº 11.788/2008).\n\n"
+            "Solicitamos a ciência do setor para as providências de encerramento "
+            "das atividades e, se for o caso, o encaminhamento do pedido de "
+            "abertura de nova vaga.\n\n"
+            "Atenciosamente,\nSetor de Estágios – PROGEP / UFPE"
+        )
+    return assunto, corpo
+
+
+@main_bp.route("/estagios/pendencias-renovacao")
+def pendencias_renovacao():
+    _somente_estagios()
+    hoje = date.today()
+    prazos = calcular_prazos("ESTAGIO")
+    pendencias = []
+    for item in prazos:
+        try:
+            inicio = datetime.strptime(item["data_inicio"], "%Y-%m-%d").date()
+            renovado = (item.get("renovacao") or "NAO").upper() == "SIM"
+            tipo = "24" if renovado else "12"
+            limite = _adicionar_meses(inicio, 24 if renovado else 12)
+            dias = (limite - hoje).days
+        except (TypeError, ValueError):
+            continue
+        if dias > 30 or item.get("confirmacao_centro") in ("RENOVACAO", "ENCERRAMENTO"):
+            continue
+        quantidade = int(item.get("quantidade_avisos") or 0)
+        numero = min(quantidade + 1, 3)
+        assunto, corpo = _mensagem_aviso_estagio(item, tipo, numero, limite.strftime("%d/%m/%Y"))
+        item = dict(item)
+        item.update({
+            "tipo_pendencia": tipo,
+            "data_limite_pendencia": limite.isoformat(),
+            "dias_pendencia": dias,
+            "quantidade_avisos": quantidade,
+            "numero_proximo_aviso": numero,
+            "status_aviso": ("Nenhum" if quantidade == 0 else f"{quantidade}º aviso enviado"),
+            "assunto_aviso": assunto,
+            "corpo_aviso": corpo,
+            "pode_enviar": quantidade < 3,
+        })
+        pendencias.append(item)
+    pendencias.sort(key=lambda x: (x["dias_pendencia"], x["data_limite_pendencia"]))
+    return render_template("pendencias_renovacao.html", pendencias=pendencias)
+
+
+@main_bp.route("/estagios/pendencias-renovacao/<int:cid>/registrar-envio", methods=["POST"])
+def registrar_envio_aviso_renovacao(cid):
+    _somente_estagios()
+    conn = get_conn()
+    row = conn.execute("""
+        SELECT ct.id, ct.data_inicio, ct.renovacao, ct.status, ar.quantidade,
+               ar.confirmacao
+        FROM contratos ct
+        LEFT JOIN avisos_renovacao ar ON ar.contrato_id=ct.id
+        WHERE ct.id=? AND ct.modalidade='ESTAGIO'
+    """, (cid,)).fetchone()
+    if not row or row["status"] != "ATIVO" or row["confirmacao"]:
+        conn.close()
+        abort(404)
+    inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
+    tipo = "24" if (row["renovacao"] or "NAO").upper() == "SIM" else "12"
+    limite = _adicionar_meses(inicio, 24 if tipo == "24" else 12)
+    if (limite - date.today()).days > 30:
+        conn.close()
+        flash("Este contrato ainda não entrou na janela de aviso.", "warning")
+        return redirect(url_for("main.pendencias_renovacao"))
+    quantidade = int(row["quantidade"] or 0)
+    if quantidade >= 3:
+        conn.close()
+        flash("O limite de três avisos já foi atingido para este ciclo.", "warning")
+        return redirect(url_for("main.pendencias_renovacao"))
+    agora = datetime.now().isoformat(timespec="seconds")
+    nova_quantidade = quantidade + 1
+    conn.execute("""
+        INSERT INTO avisos_renovacao (contrato_id,ciclo,quantidade,ultimo_envio_em)
+        VALUES (?,?,?,?)
+        ON CONFLICT(contrato_id) DO UPDATE SET
+          ciclo=excluded.ciclo, quantidade=excluded.quantidade,
+          ultimo_envio_em=excluded.ultimo_envio_em
+    """, (cid, tipo, nova_quantidade, agora))
+    conn.commit()
+    conn.close()
+    flash(f"{nova_quantidade}º aviso registrado. Confira se a mensagem foi efetivamente enviada ao centro.", "success")
+    return redirect(url_for("main.pendencias_renovacao"))
+
+
+@main_bp.route("/estagios/pendencias-renovacao/<int:cid>/confirmar", methods=["POST"])
+def confirmar_pendencia_renovacao(cid):
+    _somente_estagios()
+    tipo = request.form.get("confirmacao")
+    if tipo not in ("RENOVACAO", "ENCERRAMENTO"):
+        abort(400)
+    conn = get_conn()
+    row = conn.execute("""
+        SELECT id,data_inicio,status,renovacao FROM contratos
+        WHERE id=? AND modalidade='ESTAGIO'
+    """, (cid,)).fetchone()
+    if not row or row["status"] != "ATIVO":
+        conn.close()
+        abort(404)
+    hoje = date.today().isoformat()
+    if tipo == "RENOVACAO":
+        inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
+        novo_limite = _adicionar_meses(inicio, 24).isoformat()
+        conn.execute("""
+            UPDATE contratos SET renovacao='SIM',data_fim=?,
+              observacoes=CASE WHEN COALESCE(observacoes,'')=''
+                THEN 'Renovação confirmada pelo centro em ' || ?
+                ELSE observacoes || ' | Renovação confirmada pelo centro em ' || ? END
+            WHERE id=? AND modalidade='ESTAGIO'
+        """, (novo_limite, hoje, hoje, cid))
+        conn.execute("""
+            INSERT INTO avisos_renovacao
+              (contrato_id,ciclo,quantidade,ultimo_envio_em,confirmacao,confirmada_em)
+            VALUES (?,'24',0,NULL,NULL,NULL)
+            ON CONFLICT(contrato_id) DO UPDATE SET
+              ciclo='24',quantidade=0,ultimo_envio_em=NULL,
+              confirmacao=NULL,confirmada_em=NULL
+        """, (cid,))
+        mensagem = "Renovação confirmada. O prazo foi atualizado para o limite de 24 meses e o contador do próximo ciclo foi zerado."
+    else:
+        conn.execute("""
+            INSERT INTO avisos_renovacao
+              (contrato_id,ciclo,quantidade,ultimo_envio_em,confirmacao,confirmada_em)
+            VALUES (?,'24',0,NULL,'ENCERRAMENTO',?)
+            ON CONFLICT(contrato_id) DO UPDATE SET
+              confirmacao='ENCERRAMENTO',confirmada_em=excluded.confirmada_em
+        """, (cid, hoje))
+        mensagem = "Ciência de encerramento registrada. O contrato permanece ativo até a data limite; novos avisos foram bloqueados."
+    conn.commit()
+    conn.close()
+    flash(mensagem, "success")
+    return redirect(url_for("main.pendencias_renovacao"))
+
+
 @main_bp.route("/candidatos/nao-encaminhados")
 def candidatos_nao_encaminhados():
     modalidade = _modalidade_operacional()
