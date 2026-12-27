@@ -684,3 +684,56 @@ def test_confirmed_closure_auto_ends_contract_and_releases_active_quota(tmp_path
     conn.close()
 
 
+
+
+def test_estagio_dashboard_compact_cards_and_deadline_filters(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+           VALUES ('Candidate In Queue', '33333333333', 'Administration', 'ESTAGIO', '2026-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+           VALUES ('Renewed Intern', '44444444444', 'Law', 'ESTAGIO', '2025-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO contratos
+           (candidato_id, unidade_id, modalidade, data_inicio, data_fim, renovacao, status)
+           VALUES (3, 1, 'ESTAGIO', '2025-12-27', '2026-12-30', 'SIM', 'ATIVO')"""
+    )
+    conn.execute(
+        "INSERT INTO unidades (centro, nome, teto_estagios, teto_bolsas) VALUES (?,?,?,?)",
+        ("EMPTY CENTER", "Empty unit", 0, 0),
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    assert login(client, "ESTAGIO", "estagio").status_code == 200
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    assert b"Candidates in queue" not in dashboard.data
+    assert b"Unidades cadastradas" not in dashboard.data
+    assert b"Candidate In Queue" not in dashboard.data
+    assert b"Renewed Intern" not in dashboard.data
+    assert b"Daily calculation" not in dashboard.data
+    assert b"Mostrar todos os centros" in dashboard.data
+    assert b"EMPTY CENTER" not in dashboard.data
+    assert b"prazo=regulares" in dashboard.data
+    assert b"prazo=prorrogados" in dashboard.data
+    assert b"prazo=renovacao" in dashboard.data
+    assert b"prazo=encerramento" in dashboard.data
+
+    all_centers = client.get("/?todos=1")
+    assert b"EMPTY CENTER" in all_centers.data
+
+    renewed = client.get("/contratos?status=ATIVO&prazo=encerramento")
+    assert renewed.status_code == 200
+    assert b"Renewed Intern" in renewed.data
+    assert b"Candidate In Queue" not in renewed.data
