@@ -947,3 +947,23 @@ def test_manager_can_update_both_modality_deadline_rules(tmp_path, monkeypatch):
     assert estagio["limite_maximo_meses"] == 20
     assert bolsa["prorrogacao_meses"] == 6
     assert bolsa["alerta_dias_1"] == 45
+
+
+def test_second_alert_threshold_is_read_from_database(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""UPDATE regras_prazo SET vigencia_inicial_meses=12,
+        alerta_dias_1=30, alerta_dias_2=15 WHERE modalidade='ESTAGIO'""")
+    conn.execute("UPDATE contratos SET data_inicio='2026-01-16',data_fim=NULL WHERE id=1")
+    conn.execute("""INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+        VALUES ('Alerta crítico','55555555555','Direito','ESTAGIO','2026-01-01')""")
+    conn.execute("""INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,status)
+        VALUES (3,1,'ESTAGIO','2026-01-11','ATIVO')""")
+    conn.commit()
+    conn.close()
+    prazos = {x["nome"]: x for x in models.calcular_prazos("ESTAGIO")}
+    assert prazos["Candidato Estágio"]["cor_prazo"] == "AMARELO"
+    assert prazos["Candidato Estágio"]["alerta_critico"] is False
+    assert prazos["Alerta crítico"]["cor_prazo"] == "AMARELO"
+    assert prazos["Alerta crítico"]["alerta_critico"] is True
