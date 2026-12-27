@@ -332,7 +332,7 @@ def calcular_alertas():
     """Compatibilidade com indicadores existentes: retorna apenas prazos de atenção."""
     return [
         item for item in calcular_prazos()
-        if item["cor_prazo"] in ("AMARELO", "LARANJA", "VERMELHO", "CINZA")
+        if item["cor_prazo"] in ("AMARELO", "LARANJA", "VERMELHO")
     ]
 
 def cpf_ativo_em_outro_setor(cpf: str, modalidade: str, unidade_id: int | None = None) -> bool:
