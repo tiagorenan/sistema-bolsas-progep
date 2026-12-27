@@ -302,7 +302,7 @@ def calcular_prazos(modalidade=None):
 
             if hoje > limite_maximo or hoje > limite_atual:
                 cor, situacao = "VERMELHO", "Prazo encerrado"
-            elif prorrogado and 0 <= dias_maximo <= 30:
+            elif prorrogado and (0 <= dias_atual <= 30 or 0 <= dias_maximo <= 30):
                 cor, situacao = "LARANJA", "Limite máximo próximo"
             elif not prorrogado and 0 <= dias_atual <= 30:
                 cor, situacao = "AMARELO", "Renovação próxima"
