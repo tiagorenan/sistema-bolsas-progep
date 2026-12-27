@@ -274,8 +274,11 @@ def editar_contrato(cid):
             raw = f.get(field, "").strip()
             overrides[field] = int(raw) if raw else None
         inicial = overrides["prazo_inicial_meses"] or int(regra["vigencia_inicial_meses"])
+        prorrogacao = overrides["prazo_prorrogacao_meses"] or int(regra["prorrogacao_meses"])
         maximo = overrides["prazo_maximo_meses"] or int(regra["limite_maximo_meses"])
-        if inicial < 1 or maximo < inicial:
+        alerta_1 = overrides["alerta_dias_1"] if overrides["alerta_dias_1"] is not None else int(regra["alerta_dias_1"])
+        alerta_2 = overrides["alerta_dias_2"] if overrides["alerta_dias_2"] is not None else int(regra["alerta_dias_2"])
+        if inicial < 1 or prorrogacao < 1 or maximo < inicial or alerta_1 < 0 or alerta_2 < 0 or alerta_2 > alerta_1:
             raise ValueError("A regra excepcional deve ter vigência inicial positiva e limite máximo igual ou superior.")
         data_fim = f.get("data_fim", "").strip() or _adicionar_meses(inicio, inicial).isoformat()
         fim = datetime.strptime(data_fim, "%Y-%m-%d").date()
@@ -1077,7 +1080,9 @@ def confirmar_pendencia_renovacao(cid):
     if tipo == "RENOVACAO":
         inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
         regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(row))
-        novo_limite = _adicionar_meses(inicio, int(regra["limite_maximo_meses"])).isoformat()
+        limite_maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
+        base_atual = datetime.strptime(row["data_fim"], "%Y-%m-%d").date() if row["data_fim"] else _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
+        novo_limite = min(_adicionar_meses(base_atual, int(regra["prorrogacao_meses"])), limite_maximo).isoformat()
         conn.execute("""
             UPDATE contratos SET renovacao='SIM',data_fim=?,
               observacoes=CASE WHEN COALESCE(observacoes,'')=''
