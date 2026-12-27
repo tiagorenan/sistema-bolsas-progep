@@ -642,3 +642,38 @@ def test_renewal_closure_confirmation_changes_active_color(tmp_path, monkeypatch
     prazo = {x["id"]:x for x in models.calcular_prazos("ESTAGIO")}[1]
     assert prazo["cor_prazo"] == "CINZA_AZULADO"
     assert prazo["confirmacao_centro"] == "ENCERRAMENTO"
+
+
+def test_confirmed_closure_auto_ends_contract_and_releases_active_quota(tmp_path, monkeypatch):
+    from datetime import date as real_date
+    import app.routes.main as main_routes
+
+    class Today(real_date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 12, 28)
+
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    monkeypatch.setattr(models, "date", Today)
+    monkeypatch.setattr(main_routes, "date", Today)
+    conn = models.get_conn()
+    conn.execute("UPDATE contratos SET data_inicio='2025-12-27',data_fim='2027-12-27' WHERE id=1")
+    conn.execute("""INSERT INTO avisos_renovacao
+                    (contrato_id,ciclo,quantidade,confirmacao,confirmada_em)
+                    VALUES (1,'24',1,'ENCERRAMENTO','2027-01-01')""")
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    response = client.get("/vinculos/ativos", follow_redirects=True)
+    assert response.status_code == 200
+    conn = models.get_conn()
+    contract = conn.execute("SELECT status,data_termino,motivo_termino FROM contratos WHERE id=1").fetchone()
+    assert contract["status"] == "ENCERRADO"
+    assert contract["data_termino"] == "2027-12-27"
+    assert "prazo atingido" in contract["motivo_termino"]
+    conn.close()
