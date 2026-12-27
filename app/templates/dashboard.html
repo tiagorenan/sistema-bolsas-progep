@@ -2,25 +2,70 @@
 {% block title %}Painel – PROGEP{% endblock %}
 {% block page_title %}Painel de {{ 'Estágios' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}{% endblock %}
 {% block content %}
-<div class="page-intro"><h2>Visão geral</h2><p>Acompanhe os principais números e a ocupação da sua modalidade.</p></div>
+<div class="page-intro"><h2>Visão geral</h2><p>Acompanhe os vínculos, a ocupação e os prazos calculados automaticamente.</p></div>
 <div class="row g-3 mb-4">
-  <div class="col-12 col-sm-6 col-xl-4"><div class="stat-card h-100 p-3"><div class="d-flex justify-content-between align-items-start"><div><div class="stat-label">Vínculos ativos</div><div class="stat-value">{{ stats.ativos }}</div><div class="small text-muted mt-2">Registros em andamento</div></div><span class="stat-icon"><i class="bi bi-person-check"></i></span></div></div></div>
-  <div class="col-12 col-sm-6 col-xl-4"><div class="stat-card green h-100 p-3"><div class="d-flex justify-content-between align-items-start"><div><div class="stat-label">Candidatos cadastrados</div><div class="stat-value">{{ stats.candidatos }}</div><div class="small text-muted mt-2">Na modalidade atual</div></div><span class="stat-icon"><i class="bi bi-people"></i></span></div></div></div>
-  <div class="col-12 col-sm-6 col-xl-4"><div class="stat-card gold h-100 p-3"><div class="d-flex justify-content-between align-items-start"><div><div class="stat-label">Unidades cadastradas</div><div class="stat-value">{{ stats.unidades }}</div><div class="small text-muted mt-2">Estrutura institucional</div></div><span class="stat-icon"><i class="bi bi-buildings"></i></span></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-4"><div class="stat-card h-100 p-3"><div class="stat-label">Vínculos ativos</div><div class="stat-value">{{ stats.ativos }}</div><div class="small text-muted mt-2">Registros em andamento</div></div></div>
+  <div class="col-12 col-sm-6 col-xl-4"><div class="stat-card green h-100 p-3"><div class="stat-label">Candidatos cadastrados</div><div class="stat-value">{{ stats.candidatos }}</div><div class="small text-muted mt-2">Na modalidade atual</div></div></div>
+  <div class="col-12 col-sm-6 col-xl-4"><div class="stat-card gold h-100 p-3"><div class="stat-label">Unidades cadastradas</div><div class="stat-value">{{ stats.unidades }}</div><div class="small text-muted mt-2">Estrutura institucional</div></div></div>
+</div>
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-calendar2-check me-2 text-primary"></i>Painel de prazos dos vínculos</span><a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.contratos', modalidade=modalidade) }}">Ver contratos</a></div>
+  <div class="card-body">
+    <div class="row g-2 mb-3">
+      {% for cor, rotulo, classe in [('VERDE','Regulares','success'),('AMARELO','Renovação próxima','warning'),('LARANJA','Limite máximo próximo','orange'),('VERMELHO','Prazo encerrado','danger'),('ROXO','Prorrogados','purple'),('CINZA','Cadastro a conferir','secondary')] %}
+      <div class="col-6 col-md-4 col-xl-2"><div class="border rounded-3 p-2 h-100"><div class="small text-muted">{{ rotulo }}</div><div class="fs-4 fw-bold">{{ resumo_prazos[cor] }}</div></div></div>
+      {% endfor %}
+    </div>
+    <div class="d-flex flex-wrap gap-3 small mb-3">
+      <span><span class="badge rounded-pill bg-success">Verde</span> Mais de 30 dias para o prazo atual.</span>
+      <span><span class="badge rounded-pill bg-warning text-dark">Amarelo</span> Até 30 dias para renovar.</span>
+      <span><span class="badge rounded-pill" style="background:#f97316">Laranja</span> Até 30 dias para o limite de 24 meses.</span>
+      <span><span class="badge rounded-pill bg-danger">Vermelho</span> Prazo ultrapassado.</span>
+      <span><span class="badge rounded-pill" style="background:#8b5cf6">Roxo</span> Prorrogação registrada.</span>
+      <span><span class="badge rounded-pill bg-secondary">Cinza</span> Data inválida; corrigir cadastro.</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle">
+        <thead><tr><th>Estudante</th><th>Unidade</th><th>Início</th><th>Vigência atual</th><th>Limite 24 meses</th><th>Situação</th></tr></thead>
+        <tbody>
+        {% for item in prazos %}
+          <tr>
+            <td><a class="fw-semibold text-decoration-none" href="{{ url_for('main.detalhe_contrato', cid=item.id) }}">{{ item.nome }}</a><div class="small text-muted">{{ item.curso }}</div></td>
+            <td>{{ item.unidade }}<div class="small text-muted">{{ item.centro }}</div></td>
+            <td>{{ item.data_inicio | fmt_date }}</td>
+            <td>{{ item.data_limite_atual | fmt_date }}{% if item.dias_restantes is not none %}<div class="small text-muted">{{ item.dias_restantes }} dia(s)</div>{% endif %}</td>
+            <td>{{ item.data_limite_maximo | fmt_date }}</td>
+            <td>
+              {% if item.cor_prazo == 'VERDE' %}<span class="badge bg-success">Verde · Regular</span>
+              {% elif item.cor_prazo == 'AMARELO' %}<span class="badge bg-warning text-dark">Amarelo · Renovar</span>
+              {% elif item.cor_prazo == 'LARANJA' %}<span class="badge" style="background:#f97316">Laranja · Limite próximo</span>
+              {% elif item.cor_prazo == 'VERMELHO' %}<span class="badge bg-danger">Vermelho · Vencido</span>
+              {% elif item.cor_prazo == 'ROXO' %}<span class="badge" style="background:#8b5cf6">Roxo · Prorrogado</span>
+              {% else %}<span class="badge bg-secondary">Cinza · Conferir data</span>{% endif %}
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="6" class="text-center text-muted py-4">Nenhum vínculo ativo cadastrado para esta modalidade.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small text-muted mb-0">Cálculo diário: 12 meses na vigência inicial e até 24 meses no total. A prorrogação precisa ser registrada com a data do aditivo; o sistema não presume aprovação automática.</p>
+  </div>
 </div>
 <div class="row g-3">
-  <div class="col-12 col-xl-7"><div class="card h-100"><div class="card-header d-flex align-items-center gap-2"><i class="bi bi-bar-chart-line text-primary"></i>Ocupação por centro</div><div class="card-body">
+  <div class="col-12 col-xl-7"><div class="card h-100"><div class="card-header"><i class="bi bi-bar-chart-line text-primary me-2"></i>Ocupação por centro</div><div class="card-body">
     {% for item in ocupacao %}
       {% set ativos = item.ativos or 0 %}{% set teto = item.teto or 0 %}{% set pct = (ativos * 100 / teto)|round|int if teto > 0 else (100 if ativos else 0) %}
-      <div class="mb-4"><div class="d-flex justify-content-between gap-3 mb-2"><span class="fw-semibold">{{ item.centro or 'Centro não informado' }}</span><span class="small text-muted text-nowrap">{{ ativos }} / {{ teto if teto > 0 else 'Sem limite definido' }}</span></div><div class="progress" role="progressbar" aria-label="Ocupação {{ item.centro or 'do centro' }}" aria-valuenow="{{ [pct,100]|min }}" aria-valuemin="0" aria-valuemax="100" style="height:9px"><div class="progress-bar" style="width:{{ [pct,100]|min }}%;background:#1764a7"></div></div></div>
-    {% else %}<div class="text-center text-muted py-4"><i class="bi bi-inbox fs-2 d-block mb-2"></i>Nenhuma unidade cadastrada.</div>{% endfor %}
+      <div class="mb-4"><div class="d-flex justify-content-between gap-3 mb-2"><span class="fw-semibold">{{ item.centro or 'Centro não informado' }}</span><span class="small text-muted text-nowrap">{{ ativos }} / {{ teto if teto > 0 else 'Sem limite definido' }}</span></div><div class="progress" style="height:9px"><div class="progress-bar" style="width:{{ [pct,100]|min }}%;background:#1764a7"></div></div></div>
+    {% else %}<div class="text-center text-muted py-4">Nenhuma unidade cadastrada.</div>{% endfor %}
   </div></div></div>
-  <div class="col-12 col-xl-5"><div class="card h-100"><div class="card-header d-flex align-items-center gap-2"><i class="bi bi-bell text-warning"></i>Alertas de prazo</div><div class="card-body d-flex flex-column justify-content-center"><div class="d-flex align-items-center gap-3"><span class="stat-icon" style="background:#fff4e8;color:#bd6b1b"><i class="bi bi-calendar2-week"></i></span><div><div class="stat-value">{{ alertas|length }}</div><div class="small text-muted">Vínculos que exigem atenção</div></div></div><p class="small text-muted mt-3 mb-0">Consulte os contratos para acompanhar prazos de renovação e encerramento desta modalidade.</p></div></div></div>
+  <div class="col-12 col-xl-5"><div class="card h-100"><div class="card-header"><i class="bi bi-bell text-warning me-2"></i>Providências pendentes</div><div class="card-body">
+    {% set pendentes = prazos|selectattr('cor_prazo','in',['AMARELO','LARANJA','VERMELHO','CINZA'])|list %}
+    {% for item in pendentes[:6] %}
+      <div class="d-flex justify-content-between gap-2 border-bottom py-2"><div><a href="{{ url_for('main.detalhe_contrato', cid=item.id) }}" class="fw-semibold text-decoration-none">{{ item.nome }}</a><div class="small text-muted">{{ item.situacao_prazo }}</div></div><span class="small text-nowrap">{{ item.dias_restantes if item.dias_restantes is not none else '—' }} d</span></div>
+    {% else %}<div class="text-muted py-3">Nenhuma providência de prazo no momento.</div>{% endfor %}
+  </div></div></div>
 </div>
-<div class="card mt-3"><div class="card-header d-flex align-items-center gap-2"><i class="bi bi-lightning-charge text-primary"></i>Acesso rápido</div><div class="card-body d-flex flex-wrap gap-2">
-<a class="btn btn-ufpe btn-sm px-3" href="{{ url_for('main.candidatos') }}"><i class="bi bi-people me-1"></i>Candidatos</a>
-<a class="btn btn-outline-primary btn-sm px-3" href="{{ url_for('main.convocacoes') }}"><i class="bi bi-send me-1"></i>Convocações</a>
-<a class="btn btn-outline-primary btn-sm px-3" href="{{ url_for('main.contratos', modalidade=modalidade) }}"><i class="bi bi-file-earmark-text me-1"></i>Contratos</a>
-<a class="btn btn-outline-secondary btn-sm px-3" href="{{ url_for('main.unidades') }}"><i class="bi bi-buildings me-1"></i>Unidades e vagas</a>
+<div class="card mt-3"><div class="card-header">Acesso rápido</div><div class="card-body d-flex flex-wrap gap-2">
+<a class="btn btn-ufpe btn-sm" href="{{ url_for('main.candidatos') }}">Candidatos</a><a class="btn btn-outline-primary btn-sm" href="{{ url_for('main.convocacoes') }}">Convocações</a><a class="btn btn-outline-primary btn-sm" href="{{ url_for('main.contratos', modalidade=modalidade) }}">Contratos</a><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('main.unidades') }}">Unidades e vagas</a>
 </div></div>
 {% endblock %}
