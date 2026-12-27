@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Regras de Prazo – SUGEB{% endblock %}
+{% block page_title %}Configurações · Regras de Prazo{% endblock %}
+{% block content %}
+<div class="page-intro">
+  <h2>Regras de Prazo</h2>
+  <p>Configure os períodos de vigência e os alertas usados nos contratos de cada modalidade.</p>
+</div>
+<form method="post">
+  <div class="row g-3">
+    {% for modalidade, titulo in [('ESTAGIO','Estágio'),('BOLSA','Bolsa PROMULTI')] %}
+    {% set r = regras.get(modalidade) %}
+    <div class="col-lg-6">
+      <div class="card h-100">
+        <div class="card-header"><i class="bi bi-calendar-range me-2"></i>{{ titulo }}</div>
+        <div class="card-body">
+          <div class="mb-3"><label class="form-label">Vigência inicial (meses)</label><input class="form-control" type="number" min="1" name="{{ modalidade.lower() }}_vigencia_inicial_meses" value="{{ r.vigencia_inicial_meses if r else 12 }}" required></div>
+          <div class="mb-3"><label class="form-label">Tempo de cada prorrogação (meses)</label><input class="form-control" type="number" min="1" name="{{ modalidade.lower() }}_prorrogacao_meses" value="{{ r.prorrogacao_meses if r else 12 }}" required></div>
+          <div class="mb-3"><label class="form-label">Limite máximo total (meses)</label><input class="form-control" type="number" min="1" name="{{ modalidade.lower() }}_limite_maximo_meses" value="{{ r.limite_maximo_meses if r else 24 }}" required></div>
+          <div class="row g-2">
+            <div class="col"><label class="form-label">Alerta 1 (dias)</label><input class="form-control" type="number" min="0" name="{{ modalidade.lower() }}_alerta_dias_1" value="{{ r.alerta_dias_1 if r else 30 }}" required></div>
+            <div class="col"><label class="form-label">Alerta 2 (dias)</label><input class="form-control" type="number" min="0" name="{{ modalidade.lower() }}_alerta_dias_2" value="{{ r.alerta_dias_2 if r else 15 }}" required></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="mt-3 d-flex justify-content-end"><button class="btn btn-ufpe"><i class="bi bi-save me-1"></i>Salvar regras de prazo</button></div>
+</form>
+<div class="alert alert-info mt-4"><strong>Atenção:</strong> alterações nas regras gerais recalculam os prazos dos contratos sem exceção individual. Contratos com regra específica preenchida no cadastro mantêm essa exceção.</div>
+{% endblock %}
