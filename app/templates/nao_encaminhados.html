@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Candidatos não encaminhados – SUGEB{% endblock %}
+{% block page_title %}Fila de candidatos{% endblock %}
+{% block content %}
+<div class="page-intro"><h2>Não encaminhados</h2><p>Selecione candidatos e direcione-os a um departamento. Após o envio, eles deixam esta fila e passam ao acompanhamento de retornos.</p></div>
+<form method="post" action="{{ url_for('main.encaminhar_candidatos') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="card mb-3"><div class="card-body row g-2 align-items-end">
+<div class="col-md-5"><label class="form-label">Departamento de destino</label><select name="unidade_id" class="form-select" required><option value="">Selecione...</option>{% for u in unidades %}<option value="{{ u.id }}">{{ u.centro }} — {{ u.nome }}</option>{% endfor %}</select></div>
+<div class="col-md-4"><label class="form-label">Vaga (opcional)</label><select name="vaga_id" class="form-select"><option value="">Sem vaga específica</option>{% for v in vagas %}<option value="{{ v.id }}">#{{ v.id }} — {{ v.descricao or 'Vaga sem descrição' }}</option>{% endfor %}</select></div>
+<div class="col-md-3"><label class="form-label">Observação</label><input name="observacao" class="form-control" placeholder="Informação ao departamento"></div></div></div>
+<div class="card"><div class="card-header d-flex justify-content-between"><strong>{{ lista|length }} candidato(s) na fila</strong><label><input type="checkbox" id="selecionarTodos"> Selecionar todos</label></div>
+<div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th></th><th>Nome</th><th>CPF</th><th>Curso</th><th>Período</th><th>Contato</th></tr></thead><tbody>
+{% for c in lista %}<tr><td><input type="checkbox" name="candidato_ids" value="{{ c.id }}" class="candidato-check"></td><td><strong>{{ c.nome }}</strong></td><td>{{ c.cpf }}</td><td>{{ c.curso }}</td><td>{{ c.periodo or '—' }}</td><td>{{ c.email or c.contatos or '—' }}</td></tr>
+{% else %}<tr><td colspan="6" class="text-center text-muted py-4">Não há candidatos aguardando encaminhamento.</td></tr>{% endfor %}
+</tbody></table></div><div class="card-footer text-end"><button class="btn btn-primary" {% if not lista %}disabled{% endif %}><i class="bi bi-send me-1"></i>Encaminhar selecionados</button></div></div></form>
+<script>document.getElementById('selecionarTodos')?.addEventListener('change',e=>document.querySelectorAll('.candidato-check').forEach(c=>c.checked=e.target.checked));</script>
+{% endblock %}

@@ -35,7 +35,8 @@
             {% elif prazo.cor_prazo == 'AMARELO' %}<span class="badge bg-warning text-dark">Amarelo · Renovação próxima</span>
             {% elif prazo.cor_prazo == 'LARANJA' %}<span class="badge" style="background:#f97316">Laranja · Limite máximo próximo</span>
             {% elif prazo.cor_prazo == 'VERMELHO' %}<span class="badge bg-danger">Vermelho · Prazo encerrado</span>
-            {% elif prazo.cor_prazo == 'ROXO' %}<span class="badge" style="background:#8b5cf6">Roxo · Prorrogação registrada</span>
+            {% elif prazo.cor_prazo == 'AZUL' %}<span class="badge text-bg-primary">Azul · Prorrogação confirmada</span>
+            {% elif prazo.cor_prazo == 'CINZA_AZULADO' %}<span class="badge" style="background:#64748b">Cinza azulado · Aguardando desligamento</span>
             {% else %}<span class="badge bg-secondary">Cinza · Conferir cadastro</span>{% endif %}
             <span class="small text-muted ms-2">Limite inicial: {{ prazo.data_limite_inicial | fmt_date }} · Limite máximo: {{ prazo.data_limite_maximo | fmt_date }}</span>
           </div></div>

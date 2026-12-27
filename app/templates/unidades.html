@@ -68,17 +68,22 @@
   </div>
   <div class="table-responsive">
     <table class="table table-hover">
-      <thead><tr><th>Centro</th><th>Departamento / unidade</th><th class="text-center">Vínculos ativos</th><th class="text-center">Teto da área</th><th></th></tr></thead>
+      <thead><tr><th>Centro</th><th>Departamento / unidade</th><th>Responsável / e-mail</th><th class="text-center">Vínculos ativos</th><th class="text-center">Teto da área</th><th></th></tr></thead>
       <tbody>
       {% for u in lista %}
         <tr>
           <td><strong>{{ u.centro }}</strong></td>
           <td>{{ u.nome }}</td>
+          <td><form method="post" action="{{ url_for('main.atualizar_contato_departamento', uid=u.id) }}" class="d-flex flex-column gap-1">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input name="responsavel_nome" class="form-control form-control-sm" placeholder="Nome do responsável" value="{{ u.responsavel_nome or '' }}">
+            <div class="input-group input-group-sm"><input type="email" name="responsavel_email" class="form-control" placeholder="E-mail institucional" value="{{ u.responsavel_email or '' }}"><button class="btn btn-outline-primary">Salvar</button></div>
+          </form></td>
           <td class="text-center">{{ u.estagios_ativos if modalidade == 'ESTAGIO' else u.bolsas_ativas }}</td>
           <td class="text-center">{{ u.teto_estagios if modalidade == 'ESTAGIO' else u.teto_bolsas }}</td>
           <td><button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalEdit{{ u.id }}">Editar teto</button></td>
         </tr>
-      {% else %}<tr><td colspan="5" class="text-center text-muted py-4">Nenhum departamento cadastrado.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="6" class="text-center text-muted py-4">Nenhum departamento cadastrado.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

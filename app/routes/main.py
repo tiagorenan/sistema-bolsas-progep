@@ -1,5 +1,5 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, abort, session
-import os, openpyxl
+import os, re, openpyxl
 from datetime import datetime, date, date
 
 # Importações dos módulos auxiliares
@@ -12,9 +12,11 @@ main_bp = Blueprint('main', __name__)
 # --- DASHBOARD ---
 @main_bp.route("/")
 def dashboard():
+    role = session.get("role", "ESTAGIO")
+    if role in ("GESTOR", "ESTAGIO"):
+        _processar_encerramentos_confirmados("ESTAGIO")
     conn = get_conn()
     c = conn.cursor()
-    role = session.get("role", "ESTAGIO")
 
     if role == "GESTOR":
         stats = {
@@ -65,12 +67,13 @@ def dashboard():
         "AMARELO": sum(1 for item in prazos if item["cor_prazo"] == "AMARELO"),
         "LARANJA": sum(1 for item in prazos if item["cor_prazo"] == "LARANJA"),
         "VERMELHO": sum(1 for item in prazos if item["cor_prazo"] == "VERMELHO"),
-        "ROXO": sum(1 for item in prazos if item["cor_prazo"] == "ROXO"),
+        "AZUL": sum(1 for item in prazos if item["cor_prazo"] == "AZUL"),
+        "CINZA_AZULADO": sum(1 for item in prazos if item["cor_prazo"] == "CINZA_AZULADO"),
         "CINZA": sum(1 for item in prazos if item["cor_prazo"] == "CINZA"),
     }
     conn.close()
     return render_template("dashboard.html", stats=stats, ocupacao=ocupacao,
-                           alertas=[item for item in prazos if item["cor_prazo"] not in ("VERDE", "ROXO")],
+                           alertas=[item for item in prazos if item["cor_prazo"] not in ("VERDE", "AZUL", "CINZA_AZULADO")],
                            prazos=prazos, resumo_prazos=resumo_prazos, modalidade=modalidade)
 
 # --- CANDIDATOS ---
@@ -79,15 +82,17 @@ def candidatos():
     conn = get_conn()
     modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else request.args.get("modalidade", "ESTAGIO")
     curso = request.args.get("curso", "")
-    nome = request.args.get("nome", "")
+    nome = request.args.get("nome", "").strip()
+    cpf = re.sub(r"\D", "", request.args.get("cpf", ""))
     q = "SELECT cd.*, (SELECT COUNT(*) FROM convocacoes cv WHERE cv.candidato_id = cd.id) AS total_conv, (SELECT COUNT(*) FROM rejeicoes r WHERE r.candidato_id = cd.id) AS total_rej FROM candidatos cd WHERE cd.modalidade = ?"
     params = [modalidade]
+    if cpf: q += " AND REPLACE(REPLACE(REPLACE(cd.cpf, '.', ''), '-', ''), '/', '') LIKE ?"; params.append(f"%{cpf}%")
+    elif nome: q += " AND cd.nome LIKE ?"; params.append(f"%{nome}%")
     if curso: q += " AND cd.curso LIKE ?"; params.append(f"%{curso}%")
-    if nome: q += " AND cd.nome LIKE ?"; params.append(f"%{nome}%")
     lista = conn.execute(q, params).fetchall()
     cursos = [r[0] for r in conn.execute("SELECT DISTINCT curso FROM candidatos WHERE modalidade=? ORDER BY curso", (modalidade,)).fetchall()]
     conn.close()
-    return render_template("candidatos.html", lista=lista, modalidade=modalidade, cursos=cursos, curso_sel=curso, nome_sel=nome)
+    return render_template("candidatos.html", lista=lista, modalidade=modalidade, cursos=cursos, curso_sel=curso, nome_sel=nome, cpf_sel=request.args.get('cpf', ''))
 
 @main_bp.route("/candidatos/novo", methods=["GET", "POST"])
 def novo_candidato():
@@ -726,3 +731,418 @@ def encerrar_contrato(cid):
     finally:
         conn.close()
     return redirect(request.referrer or url_for('main.contratos'))
+# ── Organização operacional: fila, encaminhamentos e acompanhamento ──
+def _modalidade_operacional():
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    return role
+
+
+
+# ── Pendências de renovação e confirmações dos centros ──
+
+def _processar_encerramentos_confirmados(modalidade="ESTAGIO"):
+    """Encerra automaticamente vínculos cuja ciência de encerramento foi registrada e cuja data chegou."""
+    conn = get_conn()
+    hoje = date.today().isoformat()
+    try:
+        conn.execute("""
+            UPDATE contratos
+            SET status='ENCERRADO',
+                data_termino=COALESCE(data_termino,data_fim),
+                motivo_termino=COALESCE(motivo_termino,'Encerramento confirmado pelo centro — prazo atingido')
+            WHERE modalidade=? AND status='ATIVO'
+              AND data_fim IS NOT NULL AND data_fim <= ?
+              AND EXISTS (
+                SELECT 1 FROM avisos_renovacao ar
+                WHERE ar.contrato_id=contratos.id
+                  AND ar.confirmacao='ENCERRAMENTO'
+              )
+        """, (modalidade, hoje))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _somente_estagios():
+    if session.get("role") != "ESTAGIO":
+        abort(403)
+
+
+def _mensagem_aviso_estagio(item, tipo, numero_aviso, data_limite):
+    nome = item["nome"]
+    cpf = item["cpf"]
+    unidade = item["unidade"]
+    centro = item["centro"]
+    processo = item.get("processo") or "Não informado"
+    aviso = {1: "1º aviso", 2: "2º aviso", 3: "3º aviso"}.get(numero_aviso, "aviso")
+    if tipo == "12":
+        assunto = f"[PROGEP/UFPE] Solicitação de Confirmação de Renovação de Estágio – {nome} ({aviso})"
+        corpo = (
+            f"Prezado(a) responsável pela unidade {unidade} ({centro}),\n\n"
+            f"Informamos que o Termo de Compromisso de Estágio de {nome} "
+            f"(CPF: {cpf}, Processo nº {processo}) completará 12 (doze) meses "
+            f"de vigência em {data_limite}.\n\n"
+            "Solicitamos a confirmação se haverá interesse na renovação "
+            "(prorrogação) do contrato por mais 12 meses ou se o vínculo será "
+            "encerrado na data prevista, para que possamos dar o devido "
+            "andamento administrativo junto à folha de pagamento.\n\n"
+            "Atenciosamente,\nSetor de Estágios – PROGEP / UFPE"
+        )
+    else:
+        assunto = f"[PROGEP/UFPE] Aviso de Encerramento de Estágio (Limite Legal de 24 meses) – {nome} ({aviso})"
+        corpo = (
+            f"Prezado(a) responsável pela unidade {unidade} ({centro}),\n\n"
+            f"Comunicamos que o Termo de Compromisso de Estágio de {nome} "
+            f"(CPF: {cpf}, Processo nº {processo}) atingirá o limite máximo "
+            f"de 24 (vinte e quatro) meses em {data_limite}, não sendo permitida "
+            "nova prorrogação conforme a legislação vigente (Lei nº 11.788/2008).\n\n"
+            "Solicitamos a ciência do setor para as providências de encerramento "
+            "das atividades e, se for o caso, o encaminhamento do pedido de "
+            "abertura de nova vaga.\n\n"
+            "Atenciosamente,\nSetor de Estágios – PROGEP / UFPE"
+        )
+    return assunto, corpo
+
+
+@main_bp.route("/estagios/pendencias-renovacao")
+def pendencias_renovacao():
+    _somente_estagios()
+    _processar_encerramentos_confirmados("ESTAGIO")
+    hoje = date.today()
+    prazos = calcular_prazos("ESTAGIO")
+    pendencias = []
+    for item in prazos:
+        try:
+            inicio = datetime.strptime(item["data_inicio"], "%Y-%m-%d").date()
+            renovado = (item.get("renovacao") or "NAO").upper() == "SIM"
+            tipo = "24" if renovado else "12"
+            limite = _adicionar_meses(inicio, 24 if renovado else 12)
+            dias = (limite - hoje).days
+        except (TypeError, ValueError):
+            continue
+        if dias > 30 or item.get("confirmacao_centro") in ("RENOVACAO", "ENCERRAMENTO"):
+            continue
+        quantidade = int(item.get("quantidade_avisos") or 0)
+        numero = min(quantidade + 1, 3)
+        assunto, corpo = _mensagem_aviso_estagio(item, tipo, numero, limite.strftime("%d/%m/%Y"))
+        item = dict(item)
+        item.update({
+            "tipo_pendencia": tipo,
+            "data_limite_pendencia": limite.isoformat(),
+            "dias_pendencia": dias,
+            "quantidade_avisos": quantidade,
+            "numero_proximo_aviso": numero,
+            "status_aviso": ("Nenhum" if quantidade == 0 else f"{quantidade}º aviso enviado"),
+            "assunto_aviso": assunto,
+            "corpo_aviso": corpo,
+            "pode_enviar": quantidade < 3,
+        })
+        pendencias.append(item)
+    pendencias.sort(key=lambda x: (x["dias_pendencia"], x["data_limite_pendencia"]))
+    return render_template("pendencias_renovacao.html", pendencias=pendencias)
+
+
+@main_bp.route("/estagios/pendencias-renovacao/<int:cid>/registrar-envio", methods=["POST"])
+def registrar_envio_aviso_renovacao(cid):
+    _somente_estagios()
+    conn = get_conn()
+    row = conn.execute("""
+        SELECT ct.id, ct.data_inicio, ct.renovacao, ct.status, ar.quantidade,
+               ar.confirmacao
+        FROM contratos ct
+        LEFT JOIN avisos_renovacao ar ON ar.contrato_id=ct.id
+        WHERE ct.id=? AND ct.modalidade='ESTAGIO'
+    """, (cid,)).fetchone()
+    if not row or row["status"] != "ATIVO" or row["confirmacao"]:
+        conn.close()
+        abort(404)
+    inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
+    tipo = "24" if (row["renovacao"] or "NAO").upper() == "SIM" else "12"
+    limite = _adicionar_meses(inicio, 24 if tipo == "24" else 12)
+    if (limite - date.today()).days > 30:
+        conn.close()
+        flash("Este contrato ainda não entrou na janela de aviso.", "warning")
+        return redirect(url_for("main.pendencias_renovacao"))
+    quantidade = int(row["quantidade"] or 0)
+    if quantidade >= 3:
+        conn.close()
+        flash("O limite de três avisos já foi atingido para este ciclo.", "warning")
+        return redirect(url_for("main.pendencias_renovacao"))
+    agora = datetime.now().isoformat(timespec="seconds")
+    nova_quantidade = quantidade + 1
+    conn.execute("""
+        INSERT INTO avisos_renovacao (contrato_id,ciclo,quantidade,ultimo_envio_em)
+        VALUES (?,?,?,?)
+        ON CONFLICT(contrato_id) DO UPDATE SET
+          ciclo=excluded.ciclo, quantidade=excluded.quantidade,
+          ultimo_envio_em=excluded.ultimo_envio_em
+    """, (cid, tipo, nova_quantidade, agora))
+    conn.commit()
+    conn.close()
+    flash(f"{nova_quantidade}º aviso registrado. Confira se a mensagem foi efetivamente enviada ao centro.", "success")
+    return redirect(url_for("main.pendencias_renovacao"))
+
+
+@main_bp.route("/estagios/pendencias-renovacao/<int:cid>/confirmar", methods=["POST"])
+def confirmar_pendencia_renovacao(cid):
+    _somente_estagios()
+    tipo = request.form.get("confirmacao")
+    if tipo not in ("RENOVACAO", "ENCERRAMENTO"):
+        abort(400)
+    conn = get_conn()
+    row = conn.execute("""
+        SELECT id,data_inicio,status,renovacao FROM contratos
+        WHERE id=? AND modalidade='ESTAGIO'
+    """, (cid,)).fetchone()
+    if not row or row["status"] != "ATIVO" or (tipo == "RENOVACAO" and (row["renovacao"] or "NAO").upper() == "SIM"):
+        conn.close()
+        abort(404)
+    hoje = date.today().isoformat()
+    if tipo == "RENOVACAO":
+        inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
+        novo_limite = _adicionar_meses(inicio, 24).isoformat()
+        conn.execute("""
+            UPDATE contratos SET renovacao='SIM',data_fim=?,
+              observacoes=CASE WHEN COALESCE(observacoes,'')=''
+                THEN 'Renovação confirmada pelo centro em ' || ?
+                ELSE observacoes || ' | Renovação confirmada pelo centro em ' || ? END
+            WHERE id=? AND modalidade='ESTAGIO'
+        """, (novo_limite, hoje, hoje, cid))
+        conn.execute("""
+            INSERT INTO avisos_renovacao
+              (contrato_id,ciclo,quantidade,ultimo_envio_em,confirmacao,confirmada_em)
+            VALUES (?,'24',0,NULL,NULL,NULL)
+            ON CONFLICT(contrato_id) DO UPDATE SET
+              ciclo='24',quantidade=0,ultimo_envio_em=NULL,
+              confirmacao=NULL,confirmada_em=NULL
+        """, (cid,))
+        mensagem = "Renovação confirmada. O prazo foi atualizado para o limite de 24 meses e o contador do próximo ciclo foi zerado."
+    else:
+        inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
+        renovado = (row["renovacao"] or "NAO").upper() == "SIM"
+        limite_vigente = _adicionar_meses(inicio, 24 if renovado else 12)
+        if renovado:
+            conn.execute("""
+                UPDATE contratos SET data_fim=COALESCE(data_fim,?)
+                WHERE id=? AND modalidade='ESTAGIO'
+            """, (limite_vigente.isoformat(), cid))
+        else:
+            conn.execute("""
+                UPDATE contratos SET data_fim=?
+                WHERE id=? AND modalidade='ESTAGIO'
+            """, (limite_vigente.isoformat(), cid))
+        conn.execute("""
+            INSERT INTO avisos_renovacao
+              (contrato_id,ciclo,quantidade,ultimo_envio_em,confirmacao,confirmada_em)
+            VALUES (?,'24',0,NULL,'ENCERRAMENTO',?)
+            ON CONFLICT(contrato_id) DO UPDATE SET
+              confirmacao='ENCERRAMENTO',confirmada_em=excluded.confirmada_em
+        """, (cid, hoje))
+        mensagem = "Ciência de encerramento registrada. O contrato permanece ativo até a data limite; depois será encerrado automaticamente e liberará a capacidade da unidade."
+    conn.commit()
+    conn.close()
+    flash(mensagem, "success")
+    return redirect(url_for("main.pendencias_renovacao"))
+
+
+@main_bp.route("/candidatos/nao-encaminhados")
+def candidatos_nao_encaminhados():
+    modalidade = _modalidade_operacional()
+    conn = get_conn()
+    lista = conn.execute("""
+        SELECT cd.* FROM candidatos cd
+        WHERE cd.modalidade=?
+          AND NOT EXISTS (
+            SELECT 1 FROM encaminhamentos e
+            WHERE e.candidato_id=cd.id
+              AND e.status IN ('ENVIADO','EM_ANALISE','APROVADO')
+          )
+        ORDER BY cd.data_inscricao, cd.nome
+    """, (modalidade,)).fetchall()
+    unidades = conn.execute("SELECT id, centro, nome FROM unidades ORDER BY centro,nome").fetchall()
+    vagas = conn.execute("SELECT id, unidade_id, descricao FROM vagas WHERE modalidade=? AND status IN ('ABERTA','EM_SELECAO') ORDER BY id DESC", (modalidade,)).fetchall()
+    conn.close()
+    return render_template("nao_encaminhados.html", lista=lista, unidades=unidades, vagas=vagas, modalidade=modalidade)
+
+
+@main_bp.route("/candidatos/encaminhar", methods=["POST"])
+def encaminhar_candidatos():
+    modalidade = _modalidade_operacional()
+    ids = [int(x) for x in request.form.getlist("candidato_ids") if x.isdigit()]
+    unidade_id = request.form.get("unidade_id", type=int)
+    vaga_id = request.form.get("vaga_id", type=int)
+    if not ids or not unidade_id:
+        flash("Selecione ao menos um candidato e um departamento.", "warning")
+        return redirect(url_for("main.candidatos_nao_encaminhados"))
+    conn = get_conn()
+    unidade = conn.execute("SELECT id FROM unidades WHERE id=?", (unidade_id,)).fetchone()
+    if not unidade:
+        conn.close()
+        abort(404)
+    if vaga_id:
+        vaga = conn.execute("SELECT id FROM vagas WHERE id=? AND unidade_id=? AND modalidade=?", (vaga_id, unidade_id, modalidade)).fetchone()
+        if not vaga:
+            conn.close()
+            abort(400)
+    enviados = 0
+    try:
+        for candidato_id in ids:
+            candidato = conn.execute("SELECT id FROM candidatos WHERE id=? AND modalidade=?", (candidato_id, modalidade)).fetchone()
+            if not candidato:
+                continue
+            aberto = conn.execute("SELECT id FROM encaminhamentos WHERE candidato_id=? AND status IN ('ENVIADO','EM_ANALISE','APROVADO')", (candidato_id,)).fetchone()
+            if aberto:
+                continue
+            conn.execute("""
+                INSERT INTO encaminhamentos
+                (candidato_id, unidade_id, vaga_id, modalidade, status, data_envio, observacao)
+                VALUES (?,?,?,?, 'ENVIADO', ?, ?)
+            """, (candidato_id, unidade_id, vaga_id, modalidade, date.today().isoformat(), request.form.get("observacao","").strip()))
+            enviados += 1
+        if vaga_id and enviados:
+            conn.execute("UPDATE vagas SET status='EM_SELECAO' WHERE id=? AND status='ABERTA'", (vaga_id,))
+        conn.commit()
+        flash(f"{enviados} candidato(s) encaminhado(s). Eles saíram da fila e agora aparecem no acompanhamento do departamento.", "success")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível concluir os encaminhamentos.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.encaminhamentos"))
+
+
+@main_bp.route("/encaminhamentos")
+def encaminhamentos():
+    modalidade = _modalidade_operacional()
+    conn = get_conn()
+    departamentos = conn.execute("""
+        SELECT u.id, u.centro, u.nome, u.responsavel_nome, u.responsavel_email,
+          COUNT(CASE WHEN e.status IN ('ENVIADO','EM_ANALISE') THEN 1 END) AS pendentes,
+          COUNT(CASE WHEN e.status='APROVADO' THEN 1 END) AS aprovados,
+          COUNT(CASE WHEN e.status='REJEITADO' THEN 1 END) AS rejeitados
+        FROM unidades u LEFT JOIN encaminhamentos e
+          ON e.unidade_id=u.id AND e.modalidade=?
+        GROUP BY u.id,u.centro,u.nome,u.responsavel_nome,u.responsavel_email
+        ORDER BY u.centro,u.nome
+    """, (modalidade,)).fetchall()
+    historico = conn.execute("""
+        SELECT e.*, cd.nome AS candidato, cd.cpf, cd.curso, u.nome AS unidade,
+               u.centro, v.descricao AS vaga
+        FROM encaminhamentos e
+        JOIN candidatos cd ON cd.id=e.candidato_id
+        JOIN unidades u ON u.id=e.unidade_id
+        LEFT JOIN vagas v ON v.id=e.vaga_id
+        WHERE e.modalidade=?
+        ORDER BY e.data_envio DESC,e.id DESC
+    """, (modalidade,)).fetchall()
+    conn.close()
+    return render_template("encaminhamentos.html", departamentos=departamentos, historico=historico, modalidade=modalidade)
+
+
+@main_bp.route("/encaminhamentos/<int:eid>/status", methods=["POST"])
+def atualizar_encaminhamento(eid):
+    modalidade = _modalidade_operacional()
+    status = request.form.get("status")
+    permitidos = {"EM_ANALISE", "APROVADO", "REJEITADO", "DESISTIU"}
+    if status not in permitidos:
+        abort(400)
+    conn = get_conn()
+    row = conn.execute("SELECT id, vaga_id FROM encaminhamentos WHERE id=? AND modalidade=?", (eid, modalidade)).fetchone()
+    if not row:
+        conn.close()
+        abort(404)
+    conn.execute("UPDATE encaminhamentos SET status=?, data_resposta=?, observacao_resposta=? WHERE id=?",
+                 (status, date.today().isoformat(), request.form.get("observacao","").strip(), eid))
+    if row["vaga_id"] and status in ("APROVADO","REJEITADO","DESISTIU"):
+        conn.execute("UPDATE vagas SET status=? WHERE id=?",
+                     ("OCUPADA" if status=="APROVADO" else "ABERTA", row["vaga_id"]))
+    conn.commit()
+    conn.close()
+    flash("Retorno do departamento atualizado. O histórico do encaminhamento foi preservado.", "success")
+    return redirect(url_for("main.encaminhamentos"))
+
+
+@main_bp.route("/departamentos/contato/<int:uid>", methods=["POST"])
+def atualizar_contato_departamento(uid):
+    _modalidade_operacional()
+    conn = get_conn()
+    cursor = conn.execute("UPDATE unidades SET responsavel_nome=?, responsavel_email=? WHERE id=?",
+        (request.form.get("responsavel_nome","").strip(), request.form.get("responsavel_email","").strip(), uid))
+    if cursor.rowcount == 0:
+        conn.close()
+        abort(404)
+    conn.commit()
+    conn.close()
+    flash("Contato do departamento atualizado.", "success")
+    return redirect(url_for("main.unidades"))
+
+
+@main_bp.route("/departamentos/<int:uid>/relacao.xlsx")
+def exportar_relacao_departamento(uid):
+    modalidade = _modalidade_operacional()
+    conn = get_conn()
+    unidade = conn.execute("SELECT centro,nome FROM unidades WHERE id=?", (uid,)).fetchone()
+    if not unidade:
+        conn.close()
+        abort(404)
+    rows = conn.execute("""
+        SELECT cd.nome,cd.cpf,cd.curso,cd.periodo,cd.email,cd.contatos,e.status,e.data_envio
+        FROM encaminhamentos e JOIN candidatos cd ON cd.id=e.candidato_id
+        WHERE e.unidade_id=? AND e.modalidade=?
+        ORDER BY e.data_envio,cd.nome
+    """, (uid,modalidade)).fetchall()
+    conn.close()
+    from openpyxl import Workbook
+    from io import BytesIO
+    wb=Workbook(); ws=wb.active; ws.title="Candidatos encaminhados"
+    ws.append(["Centro","Departamento","Nome","CPF","Curso","Período","E-mail","Contato","Status","Data do envio"])
+    for r in rows:
+        ws.append([unidade["centro"],unidade["nome"],r["nome"],r["cpf"],r["curso"],r["periodo"],r["email"],r["contatos"],r["status"],r["data_envio"]])
+    output=BytesIO(); wb.save(output); output.seek(0)
+    return send_file(output,as_attachment=True,download_name=f"relacao_departamento_{uid}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@main_bp.route("/vinculos/ativos")
+def vinculos_ativos():
+    modalidade = _modalidade_operacional()
+    if modalidade == "ESTAGIO":
+        _processar_encerramentos_confirmados("ESTAGIO")
+    conn = get_conn()
+    rows = conn.execute("""
+        SELECT ct.id,ct.data_inicio,ct.data_fim,ct.renovacao,ct.valor_bolsa,
+               cd.nome,cd.cpf,cd.curso,u.nome AS unidade,u.centro
+        FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+        JOIN unidades u ON u.id=ct.unidade_id
+        WHERE ct.modalidade=? AND ct.status='ATIVO'
+        ORDER BY u.centro,u.nome,cd.nome
+    """, (modalidade,)).fetchall()
+    conn.close()
+    prazos={x["id"]:x for x in calcular_prazos(modalidade)}
+    lista=[]
+    for row in rows:
+        item=dict(row); item.update({k:prazos.get(item["id"],{}).get(k) for k in ("cor_prazo","situacao_prazo","data_limite_atual","data_limite_maximo","dias_restantes","confirmacao_centro")}); lista.append(item)
+    return render_template("vinculos_ativos.html",lista=lista,modalidade=modalidade)
+
+
+@main_bp.route("/contratos/encerrados")
+def contratos_encerrados():
+    modalidade = _modalidade_operacional()
+    if modalidade == "ESTAGIO":
+        _processar_encerramentos_confirmados("ESTAGIO")
+    cpf = re.sub(r"\D","",request.args.get("cpf",""))
+    nome = request.args.get("nome","").strip()
+    conn=get_conn()
+    q="""SELECT ct.id,ct.data_inicio,ct.data_termino,ct.motivo_termino,cd.nome,cd.cpf,cd.curso,u.nome AS unidade,u.centro
+         FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+         JOIN unidades u ON u.id=ct.unidade_id WHERE ct.modalidade=? AND ct.status='ENCERRADO'"""
+    params=[modalidade]
+    if cpf:
+        q+=" AND REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/','') LIKE ?"; params.append(f"%{cpf}%")
+    elif nome:
+        q+=" AND cd.nome LIKE ?"; params.append(f"%{nome}%")
+    rows=conn.execute(q+" ORDER BY ct.data_termino DESC,cd.nome",params).fetchall()
+    conn.close()
+    return render_template("contratos_encerrados.html",lista=rows,cpf_sel=request.args.get("cpf",""),nome_sel=nome,modalidade=modalidade)

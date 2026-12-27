@@ -542,7 +542,7 @@ def test_contract_deadline_colors_are_calculated_automatically(tmp_path, monkeyp
     por_nome = {item["nome"]: item for item in models.calcular_prazos("ESTAGIO")}
     assert por_nome["Regular"]["cor_prazo"] == "VERDE"
     assert por_nome["Renovar"]["cor_prazo"] == "AMARELO"
-    assert por_nome["Prorrogado"]["cor_prazo"] == "ROXO"
+    assert por_nome["Prorrogado"]["cor_prazo"] == "AZUL"
     assert por_nome["Limite"]["cor_prazo"] == "LARANJA"
     assert por_nome["Vencido"]["cor_prazo"] == "VERMELHO"
 
@@ -574,4 +574,111 @@ def test_prorrogacao_records_actual_end_date_and_rejects_more_than_24_months(tmp
     conn = models.get_conn()
     contrato = conn.execute("SELECT data_fim FROM contratos WHERE id=1").fetchone()
     assert contrato["data_fim"] == "2027-02-01"
+    conn.close()
+
+
+def test_renewal_pending_notice_cycle_and_confirmation(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("UPDATE contratos SET data_inicio='2025-12-27',data_fim=NULL WHERE id=1")
+    conn.execute("UPDATE unidades SET responsavel_email='responsavel@ufpe.br' WHERE id=1")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+
+    page = client.get("/estagios/pendencias-renovacao")
+    assert page.status_code == 200
+    assert "Renovação (12 meses)".encode("utf-8") in page.data
+    assert "Solicitação de Confirmação de Renovação de Estágio".encode("utf-8") in page.data
+
+    sent = client.post("/estagios/pendencias-renovacao/1/registrar-envio", follow_redirects=True)
+    assert sent.status_code == 200
+    conn = models.get_conn()
+    notice = conn.execute("SELECT quantidade,ciclo,ultimo_envio_em FROM avisos_renovacao WHERE contrato_id=1").fetchone()
+    assert notice["quantidade"] == 1
+    assert notice["ciclo"] == "12"
+    assert notice["ultimo_envio_em"]
+
+    confirmed = client.post("/estagios/pendencias-renovacao/1/confirmar",
+        data={"confirmacao":"RENOVACAO"}, follow_redirects=True)
+    assert confirmed.status_code == 200
+    contract = conn.execute("SELECT renovacao,data_fim FROM contratos WHERE id=1").fetchone()
+    notice = conn.execute("SELECT quantidade,ciclo,confirmacao FROM avisos_renovacao WHERE contrato_id=1").fetchone()
+    assert contract["renovacao"] == "SIM"
+    assert contract["data_fim"] == "2027-12-27"
+    assert notice["quantidade"] == 0
+    assert notice["ciclo"] == "24"
+    assert notice["confirmacao"] is None
+    conn.close()
+    assert "Nenhuma pendência de renovação".encode("utf-8") in confirmed.data
+
+
+def test_renewal_closure_confirmation_changes_active_color(tmp_path, monkeypatch):
+    from datetime import date as real_date
+    import app.routes.main as main_routes
+
+    class Today(real_date):
+        @classmethod
+        def today(cls):
+            # Um dia antes do fim da vigência: deve permanecer na lista com a cor de encerramento confirmado.
+            return cls(2026, 12, 26)
+
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    monkeypatch.setattr(models, "date", Today)
+    monkeypatch.setattr(main_routes, "date", Today)
+    conn = models.get_conn()
+    conn.execute("UPDATE contratos SET data_inicio='2025-12-27',data_fim=NULL WHERE id=1")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    result = client.post("/estagios/pendencias-renovacao/1/confirmar",
+        data={"confirmacao":"ENCERRAMENTO"}, follow_redirects=True)
+    assert result.status_code == 200
+    prazo = {x["id"]:x for x in models.calcular_prazos("ESTAGIO")}[1]
+    assert prazo["cor_prazo"] == "CINZA_AZULADO"
+    assert prazo["confirmacao_centro"] == "ENCERRAMENTO"
+
+
+def test_confirmed_closure_auto_ends_contract_and_releases_active_quota(tmp_path, monkeypatch):
+    from datetime import date as real_date
+    import app.routes.main as main_routes
+
+    class Today(real_date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 12, 28)
+
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    monkeypatch.setattr(models, "date", Today)
+    monkeypatch.setattr(main_routes, "date", Today)
+    conn = models.get_conn()
+    conn.execute("UPDATE unidades SET teto_estagios=5 WHERE id=1")
+    conn.execute("UPDATE contratos SET data_inicio='2025-12-27',data_fim='2027-12-27' WHERE id=1")
+    conn.execute("""INSERT INTO avisos_renovacao
+                    (contrato_id,ciclo,quantidade,confirmacao,confirmada_em)
+                    VALUES (1,'24',1,'ENCERRAMENTO','2027-01-01')""")
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    response = client.get("/vinculos/ativos", follow_redirects=True)
+    assert response.status_code == 200
+    conn = models.get_conn()
+    contract = conn.execute("SELECT status,data_termino,motivo_termino FROM contratos WHERE id=1").fetchone()
+    assert contract["status"] == "ENCERRADO"
+    assert contract["data_termino"] == "2027-12-27"
+    assert "prazo atingido" in contract["motivo_termino"]
+    assert models.vagas_disponiveis(1, "ESTAGIO") == 5
     conn.close()

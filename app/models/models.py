@@ -212,6 +212,47 @@ def init_db():
         oficio          TEXT
     )""")
 
+
+    # Campos de contato do departamento (migração compatível com SQLite e PostgreSQL).
+    if os.environ.get("DATABASE_URL"):
+        c.execute("ALTER TABLE public.unidades ADD COLUMN IF NOT EXISTS responsavel_nome TEXT")
+        c.execute("ALTER TABLE public.unidades ADD COLUMN IF NOT EXISTS responsavel_email TEXT")
+    else:
+        existing = {row[1] for row in c.execute("PRAGMA table_info(unidades)").fetchall()}
+        if "responsavel_nome" not in existing:
+            c.execute("ALTER TABLE unidades ADD COLUMN responsavel_nome TEXT")
+        if "responsavel_email" not in existing:
+            c.execute("ALTER TABLE unidades ADD COLUMN responsavel_email TEXT")
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS encaminhamentos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        candidato_id INTEGER NOT NULL REFERENCES candidatos(id),
+        unidade_id INTEGER NOT NULL REFERENCES unidades(id),
+        vaga_id INTEGER REFERENCES vagas(id),
+        modalidade TEXT NOT NULL CHECK(modalidade IN ('ESTAGIO','BOLSA')),
+        status TEXT NOT NULL DEFAULT 'ENVIADO'
+          CHECK(status IN ('ENVIADO','EM_ANALISE','APROVADO','REJEITADO','DESISTIU')),
+        data_envio TEXT NOT NULL,
+        data_resposta TEXT,
+        observacao TEXT,
+        observacao_resposta TEXT
+    )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_encaminhamentos_fila ON encaminhamentos(modalidade,status,candidato_id)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_encaminhamentos_unidade ON encaminhamentos(modalidade,unidade_id,status)")
+
+
+    # Controle de avisos e confirmações dos contratos de estágio.
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS avisos_renovacao (
+        contrato_id INTEGER PRIMARY KEY REFERENCES contratos(id),
+        ciclo TEXT NOT NULL DEFAULT '12' CHECK(ciclo IN ('12','24')),
+        quantidade INTEGER NOT NULL DEFAULT 0,
+        ultimo_envio_em TEXT,
+        confirmacao TEXT CHECK(confirmacao IN ('RENOVACAO','ENCERRAMENTO')),
+        confirmada_em TEXT
+    )""")
+
     # Catálogo PROMULTI: idempotente e sem alterar tetos existentes.
     from ..data.unidades_promulti import seed_unidades_promulti
     seed_unidades_promulti(conn)
@@ -252,12 +293,17 @@ def calcular_prazos(modalidade=None):
     itens = []
     try:
         sql = """
-            SELECT ct.id, cd.nome, cd.cpf, cd.curso, u.nome AS unidade,
-                   u.centro, ct.data_inicio, ct.data_fim, ct.modalidade,
-                   ct.status, ct.renovacao
+            SELECT ct.id, ct.candidato_id, ct.processo, cd.nome, cd.cpf, cd.curso, u.nome AS unidade,
+                   u.centro, u.responsavel_email AS email_unidade,
+                   ct.data_inicio, ct.data_fim, ct.modalidade,
+                   ct.status, ct.renovacao,
+                   ar.ciclo AS ciclo_aviso, ar.quantidade AS quantidade_avisos,
+                   ar.ultimo_envio_em, ar.confirmacao AS confirmacao_centro,
+                   ar.confirmada_em
             FROM contratos ct
             JOIN candidatos cd ON cd.id = ct.candidato_id
             JOIN unidades u ON u.id = ct.unidade_id
+            LEFT JOIN avisos_renovacao ar ON ar.contrato_id=ct.id
             WHERE ct.status = 'ATIVO'
         """
         params = []
@@ -302,14 +348,16 @@ def calcular_prazos(modalidade=None):
             dias_atual = (limite_atual - hoje).days
             dias_maximo = (limite_maximo - hoje).days
 
-            if hoje > limite_maximo or hoje > limite_atual:
+            if (item.get("confirmacao_centro") or "") == "ENCERRAMENTO" and hoje <= limite_atual:
+                cor, situacao = "CINZA_AZULADO", "Aguardando desligamento confirmado"
+            elif hoje > limite_maximo or hoje > limite_atual:
                 cor, situacao = "VERMELHO", "Prazo encerrado"
             elif prorrogado and (0 <= dias_atual <= 30 or 0 <= dias_maximo <= 30):
                 cor, situacao = "LARANJA", "Limite máximo próximo"
             elif not prorrogado and 0 <= dias_atual <= 30:
                 cor, situacao = "AMARELO", "Renovação próxima"
             elif prorrogado:
-                cor, situacao = "ROXO", "Prorrogação registrada"
+                cor, situacao = "AZUL", "Prorrogação confirmada — 12 a 23 meses"
             else:
                 cor, situacao = "VERDE", "Vigência regular"
 

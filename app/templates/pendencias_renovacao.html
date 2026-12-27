@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Pendências de Renovação – SUGEB{% endblock %}
+{% block page_title %}Pendências de Renovação{% endblock %}
+{% block content %}
+<div class="page-intro"><h2>Pendências de Renovação</h2><p>Somente contratos ativos dentro dos 30 dias anteriores ou posteriores ao marco de 12 ou 24 meses, sem confirmação registrada pelo centro.</p></div>
+<div class="alert alert-info py-2"><strong>Fluxo:</strong> abra a mensagem, envie pelo seu e-mail e depois registre o envio. O contador só avança quando você confirmar o registro.</div>
+<div class="card"><div class="card-header d-flex justify-content-between"><strong>Contratos que exigem retorno do centro</strong><span class="badge text-bg-primary">{{ pendencias|length }} pendência(s)</span></div>
+<div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Estagiário / CPF</th><th>Centro / Unidade</th><th>Tipo de pendência</th><th>Data limite</th><th>Status do aviso</th><th>Ação de envio</th><th>Retorno do centro</th></tr></thead><tbody>
+{% for p in pendencias %}
+<tr>
+<td><strong>{{ p.nome }}</strong><br><small>{{ p.cpf }}</small><br><small>Processo: {{ p.processo or '—' }}</small></td>
+<td><strong>{{ p.centro }}</strong><br>{{ p.unidade }}<br><small>{{ p.email_unidade or 'E-mail não cadastrado' }}</small></td>
+<td>{% if p.tipo_pendencia=='12' %}<span class="badge text-bg-warning">Renovação (12 meses)</span>{% else %}<span class="badge text-bg-danger">Encerramento (24 meses)</span>{% endif %}</td>
+<td><strong>{{ p.data_limite_pendencia|fmt_date }}</strong><br>{% if p.dias_pendencia < 0 %}<span class="badge text-bg-danger">Vencido</span><br><small class="text-danger">{{ -p.dias_pendencia }} dia(s) de atraso</small>{% elif p.tipo_pendencia=='24' %}<span class="badge" style="background:#f97316">Laranja · Limite próximo</span><br><small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% else %}<span class="badge text-bg-warning">Amarelo · Renovação próxima</span><br><small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% endif %}</td>
+<td>{% if p.quantidade_avisos==0 %}<span class="badge text-bg-secondary">Nenhum</span>{% else %}<span class="badge text-bg-primary">{{ p.status_aviso }}</span><br><small>{{ p.ultimo_envio_em or '' }}</small>{% endif %}</td>
+<td style="min-width:230px">
+{% if p.pode_enviar %}
+<details><summary class="btn btn-sm btn-outline-primary">Enviar mensagem · {{ p.numero_proximo_aviso }}º aviso</summary>
+<div class="border rounded p-2 mt-2" style="min-width:280px">
+<p class="small mb-1"><strong>Para:</strong> {{ p.email_unidade or 'Cadastre o e-mail da unidade antes de enviar' }}</p>
+<p class="small mb-1"><strong>Assunto:</strong> {{ p.assunto_aviso }}</p>
+<pre class="small text-wrap" style="white-space:pre-wrap">{{ p.corpo_aviso }}</pre>
+{% if p.email_unidade %}<a class="btn btn-sm btn-primary w-100 mb-2" href="mailto:{{ p.email_unidade }}?subject={{ p.assunto_aviso|urlencode }}&body={{ p.corpo_aviso|urlencode }}">Abrir no e-mail</a>{% endif %}
+<button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2 copiar-mensagem" data-copy="{{ (p.assunto_aviso ~ '\n\n' ~ p.corpo_aviso)|e }}">Copiar texto</button>
+<form method="post" action="{{ url_for('main.registrar_envio_aviso_renovacao',cid=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-success w-100">Registrar que enviei</button></form>
+<small class="text-muted d-block mt-1">Registre somente depois de enviar. O SUGEB não consegue detectar o envio feito pelo aplicativo de e-mail.</small>
+</div></details>
+{% else %}<span class="badge text-bg-secondary">3 avisos registrados</span>{% endif %}
+</td>
+<td style="min-width:210px">
+<form method="post" action="{{ url_for('main.confirmar_pendencia_renovacao',cid=p.id) }}" onsubmit="return confirm('Confirma o retorno recebido do centro?')">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<select name="confirmacao" class="form-select form-select-sm mb-2" required>
+<option value="">Selecione o retorno...</option>
+{% if p.tipo_pendencia=='12' %}<option value="RENOVACAO">Renovação confirmada</option>{% endif %}
+<option value="ENCERRAMENTO">Encerramento confirmado / ciente do fim</option>
+</select><button class="btn btn-sm btn-outline-success w-100">Registrar confirmação</button>
+</form>
+</td>
+</tr>
+{% else %}<tr><td colspan="7" class="text-center text-muted py-5">Nenhuma pendência de renovação no momento.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll('.copiar-mensagem').forEach(btn=>btn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(btn.dataset.copy);btn.textContent='Texto copiado';}catch(e){btn.textContent='Não foi possível copiar automaticamente';}}));
+</script>{% endblock %}

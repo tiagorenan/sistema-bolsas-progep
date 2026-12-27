@@ -12,7 +12,7 @@
   <div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-calendar2-check me-2 text-primary"></i>Painel de prazos dos vínculos</span><a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.contratos', modalidade=modalidade) }}">Ver contratos</a></div>
   <div class="card-body">
     <div class="row g-2 mb-3">
-      {% for cor, rotulo, classe in [('VERDE','Regulares','success'),('AMARELO','Renovação próxima','warning'),('LARANJA','Limite máximo próximo','orange'),('VERMELHO','Prazo encerrado','danger'),('ROXO','Prorrogados','purple'),('CINZA','Cadastro a conferir','secondary')] %}
+      {% for cor, rotulo, classe in [('VERDE','Regulares','success'),('AMARELO','Renovação próxima','warning'),('LARANJA','Limite máximo próximo','orange'),('VERMELHO','Prazo encerrado','danger'),('AZUL','Prorrogados','primary'),('CINZA_AZULADO','Aguardando desligamento','secondary'),('CINZA','Cadastro a conferir','secondary')] %}
       <div class="col-6 col-md-4 col-xl-2"><div class="border rounded-3 p-2 h-100"><div class="small text-muted">{{ rotulo }}</div><div class="fs-4 fw-bold">{{ resumo_prazos[cor] }}</div></div></div>
       {% endfor %}
     </div>
@@ -21,7 +21,8 @@
       <span><span class="badge rounded-pill bg-warning text-dark">Amarelo</span> Até 30 dias para renovar.</span>
       <span><span class="badge rounded-pill" style="background:#f97316">Laranja</span> Até 30 dias para o limite de 24 meses.</span>
       <span><span class="badge rounded-pill bg-danger">Vermelho</span> Prazo ultrapassado.</span>
-      <span><span class="badge rounded-pill" style="background:#8b5cf6">Roxo</span> Prorrogação registrada.</span>
+      <span><span class="badge rounded-pill bg-primary">Azul</span> Renovação confirmada (12 a 23 meses).</span>
+      <span><span class="badge rounded-pill" style="background:#64748b">Cinza azulado</span> Encerramento confirmado; aguardando a data final.</span>
       <span><span class="badge rounded-pill bg-secondary">Cinza</span> Data inválida; corrigir cadastro.</span>
     </div>
     <div class="table-responsive">
@@ -40,7 +41,8 @@
               {% elif item.cor_prazo == 'AMARELO' %}<span class="badge bg-warning text-dark">Amarelo · Renovar</span>
               {% elif item.cor_prazo == 'LARANJA' %}<span class="badge" style="background:#f97316">Laranja · Limite próximo</span>
               {% elif item.cor_prazo == 'VERMELHO' %}<span class="badge bg-danger">Vermelho · Vencido</span>
-              {% elif item.cor_prazo == 'ROXO' %}<span class="badge" style="background:#8b5cf6">Roxo · Prorrogado</span>
+              {% elif item.cor_prazo == 'AZUL' %}<span class="badge text-bg-primary">Azul · Prorrogado</span>
+              {% elif item.cor_prazo == 'CINZA_AZULADO' %}<span class="badge" style="background:#64748b">Cinza azulado · Aguardando desligamento</span>
               {% else %}<span class="badge bg-secondary">Cinza · Conferir data</span>{% endif %}
             </td>
           </tr>
