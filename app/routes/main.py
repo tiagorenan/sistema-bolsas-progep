@@ -90,11 +90,17 @@ def dashboard():
         "encerramento": sum(1 for item in prazos if item["cor_prazo"] in ("LARANJA", "VERMELHO", "CINZA_AZULADO")),
         "cadastro_conferir": sum(1 for item in prazos if item["cor_prazo"] == "CINZA"),
     }
-    pendencias_renovacao = sum(
-        1 for item in prazos
-        if item["cor_prazo"] in ("AMARELO", "LARANJA", "VERMELHO")
-        and item.get("confirmacao_centro") not in ("RENOVACAO", "ENCERRAMENTO")
-    )
+    pendencias_renovacao = 0
+    for item in prazos:
+        try:
+            inicio = datetime.strptime(item["data_inicio"], "%Y-%m-%d").date()
+            renovado = (item.get("renovacao") or "NAO").upper() == "SIM"
+            marco = _adicionar_meses(inicio, 24 if renovado else 12)
+            if ((marco - date.today()).days <= 30
+                    and item.get("confirmacao_centro") not in ("RENOVACAO", "ENCERRAMENTO")):
+                pendencias_renovacao += 1
+        except (TypeError, ValueError):
+            continue
     conn.close()
     return render_template(
         "dashboard.html", stats=stats, ocupacao=ocupacao,
