@@ -212,6 +212,35 @@ def init_db():
         oficio          TEXT
     )""")
 
+
+    # Campos de contato do departamento (migração compatível com SQLite e PostgreSQL).
+    if os.environ.get("DATABASE_URL"):
+        c.execute("ALTER TABLE public.unidades ADD COLUMN IF NOT EXISTS responsavel_nome TEXT")
+        c.execute("ALTER TABLE public.unidades ADD COLUMN IF NOT EXISTS responsavel_email TEXT")
+    else:
+        existing = {row[1] for row in c.execute("PRAGMA table_info(unidades)").fetchall()}
+        if "responsavel_nome" not in existing:
+            c.execute("ALTER TABLE unidades ADD COLUMN responsavel_nome TEXT")
+        if "responsavel_email" not in existing:
+            c.execute("ALTER TABLE unidades ADD COLUMN responsavel_email TEXT")
+
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS encaminhamentos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        candidato_id INTEGER NOT NULL REFERENCES candidatos(id),
+        unidade_id INTEGER NOT NULL REFERENCES unidades(id),
+        vaga_id INTEGER REFERENCES vagas(id),
+        modalidade TEXT NOT NULL CHECK(modalidade IN ('ESTAGIO','BOLSA')),
+        status TEXT NOT NULL DEFAULT 'ENVIADO'
+          CHECK(status IN ('ENVIADO','EM_ANALISE','APROVADO','REJEITADO','DESISTIU')),
+        data_envio TEXT NOT NULL,
+        data_resposta TEXT,
+        observacao TEXT,
+        observacao_resposta TEXT
+    )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_encaminhamentos_fila ON encaminhamentos(modalidade,status,candidato_id)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_encaminhamentos_unidade ON encaminhamentos(modalidade,unidade_id,status)")
+
     # Catálogo PROMULTI: idempotente e sem alterar tetos existentes.
     from ..data.unidades_promulti import seed_unidades_promulti
     seed_unidades_promulti(conn)
