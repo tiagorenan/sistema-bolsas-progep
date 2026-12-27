@@ -45,7 +45,9 @@
           <th>Curso</th>
           <th>Unidade / Centro</th>
           <th>Início</th>
-          <th>Prazo</th>
+          <th>Vigência atual</th>
+          <th>Limite 24 meses</th>
+          <th>Alerta de prazo</th>
           <th>Bolsa</th>
           <th>Transp.</th>
           <th>Status</th>
@@ -62,7 +64,16 @@
           <td>{{ ct.curso }}</td>
           <td>{{ ct.unidade }}<br><small class="text-muted">{{ ct.centro }}</small></td>
           <td>{{ ct.data_inicio | fmt_date }}</td>
-          <td>{{ ct.data_fim | fmt_date }}</td>
+          <td>{{ ct.data_limite_atual | fmt_date }}</td>
+          <td>{{ ct.data_limite_maximo | fmt_date }}</td>
+          <td>
+            {% if ct.cor_prazo == 'VERDE' %}<span class="badge bg-success">Verde · Regular</span>
+            {% elif ct.cor_prazo == 'AMARELO' %}<span class="badge bg-warning text-dark">Amarelo · Renovar</span>
+            {% elif ct.cor_prazo == 'LARANJA' %}<span class="badge" style="background:#f97316">Laranja · Limite próximo</span>
+            {% elif ct.cor_prazo == 'VERMELHO' %}<span class="badge bg-danger">Vermelho · Vencido</span>
+            {% elif ct.cor_prazo == 'ROXO' %}<span class="badge" style="background:#8b5cf6">Roxo · Prorrogado</span>
+            {% else %}<span class="badge bg-secondary">Cinza · Conferir</span>{% endif %}
+          </td>
           <td>{{ ct.valor_bolsa | brl }}</td>
           <td>{{ ct.aux_transporte | brl if ct.aux_transporte else '—' }}</td>
           <td>
@@ -86,7 +97,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="text-center text-muted py-4">Nenhum contrato encontrado.</td></tr>
+        <tr><td colspan="11" class="text-center text-muted py-4">Nenhum contrato encontrado.</td></tr>
         {% endfor %}
       </tbody>
     </table>
