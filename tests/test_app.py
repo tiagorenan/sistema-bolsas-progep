@@ -592,8 +592,8 @@ def test_renewal_pending_notice_cycle_and_confirmation(tmp_path, monkeypatch):
 
     page = client.get("/estagios/pendencias-renovacao")
     assert page.status_code == 200
-    assert b"Renovação (12 meses)" in page.data
-    assert b"Solicitação de Confirmação de Renovação de Estágio" in page.data
+    assert "Renovação (12 meses)".encode("utf-8") in page.data
+    assert "Solicitação de Confirmação de Renovação de Estágio".encode("utf-8") in page.data
 
     sent = client.post("/estagios/pendencias-renovacao/1/registrar-envio", follow_redirects=True)
     assert sent.status_code == 200
@@ -614,7 +614,7 @@ def test_renewal_pending_notice_cycle_and_confirmation(tmp_path, monkeypatch):
     assert notice["ciclo"] == "24"
     assert notice["confirmacao"] is None
     conn.close()
-    assert b"Nenhuma pendência de renovação" in confirmed.data
+    assert "Nenhuma pendência de renovação".encode("utf-8") in confirmed.data
 
 
 def test_renewal_closure_confirmation_changes_active_color(tmp_path, monkeypatch):
