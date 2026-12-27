@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, abort, session
 import os, openpyxl
-from datetime import datetime
+from datetime import datetime, date
 
 # Importações dos módulos auxiliares
 from ..models.models import (get_conn, calcular_alertas, calcular_prazos, _adicionar_meses, cpf_ativo_em_outro_setor, vagas_disponiveis)
