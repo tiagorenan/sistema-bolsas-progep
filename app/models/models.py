@@ -288,14 +288,16 @@ def calcular_prazos(modalidade=None):
 
             # data_fim representa o término vigente informado no instrumento.
             # Sem data_fim, usa-se 12 meses na primeira vigência ou 24 após prorrogação.
+            limite_legal_atual = limite_maximo if prorrogado else limite_inicial
             try:
-                limite_atual = (
+                limite_informado = (
                     datetime.strptime(item["data_fim"], "%Y-%m-%d").date()
-                    if item.get("data_fim")
-                    else (limite_maximo if prorrogado else limite_inicial)
+                    if item.get("data_fim") else limite_legal_atual
                 )
+                # Um término cadastrado nunca amplia o limite legal da etapa atual.
+                limite_atual = min(limite_informado, limite_legal_atual)
             except (TypeError, ValueError):
-                limite_atual = limite_maximo if prorrogado else limite_inicial
+                limite_atual = limite_legal_atual
 
             dias_atual = (limite_atual - hoje).days
             dias_maximo = (limite_maximo - hoje).days
