@@ -623,7 +623,8 @@ def test_renewal_closure_confirmation_changes_active_color(tmp_path, monkeypatch
     class Today(real_date):
         @classmethod
         def today(cls):
-            return cls(2026, 12, 27)
+            # Um dia antes do fim da vigência: deve permanecer na lista com a cor de encerramento confirmado.
+            return cls(2026, 12, 26)
 
     app = build_app(tmp_path, monkeypatch,
         ESTAGIO_USERNAME="estagio",
@@ -660,6 +661,7 @@ def test_confirmed_closure_auto_ends_contract_and_releases_active_quota(tmp_path
     monkeypatch.setattr(models, "date", Today)
     monkeypatch.setattr(main_routes, "date", Today)
     conn = models.get_conn()
+    conn.execute("UPDATE unidades SET teto_estagios=5 WHERE id=1")
     conn.execute("UPDATE contratos SET data_inicio='2025-12-27',data_fim='2027-12-27' WHERE id=1")
     conn.execute("""INSERT INTO avisos_renovacao
                     (contrato_id,ciclo,quantidade,confirmacao,confirmada_em)
