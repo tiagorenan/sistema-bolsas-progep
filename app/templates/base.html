@@ -48,6 +48,7 @@
       <a class="nav-link {% if request.endpoint=='main.candidatos_nao_encaminhados' %}active{% endif %}" href="{{ url_for('main.candidatos_nao_encaminhados') }}"><i class="bi bi-person-lines-fill"></i> Não encaminhados</a>
       <a class="nav-link {% if request.endpoint=='main.encaminhamentos' %}active{% endif %}" href="{{ url_for('main.encaminhamentos') }}"><i class="bi bi-envelope-paper"></i> Departamentos e retornos</a>
       <span class="nav-section">Vínculos</span>
+      {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link {% if request.endpoint=='main.pendencias_renovacao' %}active{% endif %}" href="{{ url_for('main.pendencias_renovacao') }}"><i class="bi bi-bell"></i> Pendências de Renovação</a>{% endif %}
       {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link {% if request.endpoint in ['main.contratos','main.detalhe_contrato'] %}active{% endif %}" href="{{ url_for('main.contratos', modalidade='ESTAGIO') }}"><i class="bi bi-file-earmark-person"></i> Estágios</a>{% endif %}
       {% if session.get('role') == 'BOLSA' %}<a class="nav-link {% if request.endpoint in ['main.contratos','main.detalhe_contrato'] %}active{% endif %}" href="{{ url_for('main.contratos', modalidade='BOLSA') }}"><i class="bi bi-award"></i> Bolsas PROMULTI</a>{% endif %}
       <a class="nav-link {% if request.endpoint=='main.novo_contrato' %}active{% endif %}" href="{{ url_for('main.novo_contrato') }}"><i class="bi bi-plus-circle"></i> Novo vínculo</a>
