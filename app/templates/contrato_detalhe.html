@@ -28,7 +28,18 @@
           <div class="col-md-3"><small class="text-muted">Valor Bolsa</small><div class="fw-bold">{{ ct.valor_bolsa | brl }}</div></div>
           <div class="col-md-3"><small class="text-muted">Aux. Transporte</small><div>{{ ct.aux_transporte | brl if ct.aux_transporte else '—' }}</div></div>
           <div class="col-md-3"><small class="text-muted">Retroativo</small><div>{{ ct.retroativo | brl if ct.retroativo else '—' }}</div></div>
-          <div class="col-md-3"><small class="text-muted">Renovação</small><div>{{ ct.renovacao or '—' }}</div></div>
+          <div class="col-md-3"><small class="text-muted">Renovação</small><div>{{ 'Prorrogado' if ct.renovacao == 'SIM' else 'Não registrada' }}</div></div>
+          {% if prazo %}
+          <div class="col-12"><small class="text-muted">Situação do prazo</small><div>
+            {% if prazo.cor_prazo == 'VERDE' %}<span class="badge bg-success">Verde · Regular</span>
+            {% elif prazo.cor_prazo == 'AMARELO' %}<span class="badge bg-warning text-dark">Amarelo · Renovação próxima</span>
+            {% elif prazo.cor_prazo == 'LARANJA' %}<span class="badge" style="background:#f97316">Laranja · Limite máximo próximo</span>
+            {% elif prazo.cor_prazo == 'VERMELHO' %}<span class="badge bg-danger">Vermelho · Prazo encerrado</span>
+            {% elif prazo.cor_prazo == 'ROXO' %}<span class="badge" style="background:#8b5cf6">Roxo · Prorrogação registrada</span>
+            {% else %}<span class="badge bg-secondary">Cinza · Conferir cadastro</span>{% endif %}
+            <span class="small text-muted ms-2">Limite inicial: {{ prazo.data_limite_inicial | fmt_date }} · Limite máximo: {{ prazo.data_limite_maximo | fmt_date }}</span>
+          </div></div>
+          {% endif %}
           <div class="col-md-3"><small class="text-muted">Banco</small><div>{{ ct.banco or '—' }}</div></div>
           <div class="col-md-3"><small class="text-muted">Agência</small><div>{{ ct.agencia or '—' }}</div></div>
           <div class="col-md-4"><small class="text-muted">Conta Corrente</small><div>{{ ct.conta or '—' }}</div></div>
@@ -111,6 +122,21 @@
     </div>
   </div>
 </div>
+
+<!-- Formulário de prorrogação -->
+  {% if ct.status == 'ATIVO' and ct.renovacao != 'SIM' %}
+  <div class="card mt-3">
+    <div class="card-header">Prorrogação de vigência</div>
+    <div class="card-body">
+      <p class="small text-muted">Registre somente após a aprovação e formalização do aditivo. O término informado não pode ultrapassar 24 meses desde o início.</p>
+      <form method="post" action="{{ url_for('main.prorrogar_contrato', cid=ct.id) }}" class="row g-2">
+        <div class="col-md-5"><label class="form-label">Nova data de término</label><input type="date" name="data_fim" class="form-control" min="{{ prazo.data_limite_inicial if prazo else ct.data_fim }}" max="{{ prazo.data_limite_maximo if prazo else '' }}" required></div>
+        <div class="col-md-5"><label class="form-label">Referência do aditivo (opcional)</label><input type="text" name="documento_aditivo" class="form-control" placeholder="Nº do processo ou aditivo"></div>
+        <div class="col-md-2 d-flex align-items-end"><button class="btn btn-ufpe w-100">Registrar</button></div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
 
 <!-- Modal Frequência -->
 <div class="modal fade" id="modalFreq" tabindex="-1">
