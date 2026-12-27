@@ -944,37 +944,33 @@ def _somente_estagios():
         abort(403)
 
 
-def _mensagem_aviso_estagio(item, tipo, numero_aviso, data_limite):
+def _mensagem_aviso_estagio(item, tipo, numero_aviso, data_limite, meses):
     nome = item["nome"]
     cpf = item["cpf"]
     unidade = item["unidade"]
     centro = item["centro"]
     processo = item.get("processo") or "Não informado"
     aviso = {1: "1º aviso", 2: "2º aviso", 3: "3º aviso"}.get(numero_aviso, "aviso")
-    if tipo == "12":
+    if tipo == "INICIAL":
         assunto = f"[PROGEP/UFPE] Solicitação de Confirmação de Renovação de Estágio – {nome} ({aviso})"
         corpo = (
             f"Prezado(a) responsável pela unidade {unidade} ({centro}),\n\n"
             f"Informamos que o Termo de Compromisso de Estágio de {nome} "
-            f"(CPF: {cpf}, Processo nº {processo}) completará 12 (doze) meses "
+            f"(CPF: {cpf}, Processo nº {processo}) completará {meses} meses "
             f"de vigência em {data_limite}.\n\n"
-            "Solicitamos a confirmação se haverá interesse na renovação "
-            "(prorrogação) do contrato por mais 12 meses ou se o vínculo será "
-            "encerrado na data prevista, para que possamos dar o devido "
-            "andamento administrativo junto à folha de pagamento.\n\n"
+            f"Solicitamos a confirmação se haverá interesse na renovação "
+            f"(prorrogação) do contrato conforme o período configurado no sistema "
+            f"ou se o vínculo será encerrado na data prevista.\n\n"
             "Atenciosamente,\nSetor de Estágios – PROGEP / UFPE"
         )
     else:
-        assunto = f"[PROGEP/UFPE] Aviso de Encerramento de Estágio (Limite Legal de 24 meses) – {nome} ({aviso})"
+        assunto = f"[PROGEP/UFPE] Aviso de limite máximo de vigência – {nome} ({aviso})"
         corpo = (
             f"Prezado(a) responsável pela unidade {unidade} ({centro}),\n\n"
             f"Comunicamos que o Termo de Compromisso de Estágio de {nome} "
             f"(CPF: {cpf}, Processo nº {processo}) atingirá o limite máximo "
-            f"de 24 (vinte e quatro) meses em {data_limite}, não sendo permitida "
-            "nova prorrogação conforme a legislação vigente (Lei nº 11.788/2008).\n\n"
-            "Solicitamos a ciência do setor para as providências de encerramento "
-            "das atividades e, se for o caso, o encaminhamento do pedido de "
-            "abertura de nova vaga.\n\n"
+            f"configurado de {meses} meses em {data_limite}. "
+            "Solicitamos a ciência do setor para as providências de encerramento.\n\n"
             "Atenciosamente,\nSetor de Estágios – PROGEP / UFPE"
         )
     return assunto, corpo
@@ -991,16 +987,18 @@ def pendencias_renovacao():
         try:
             inicio = datetime.strptime(item["data_inicio"], "%Y-%m-%d").date()
             renovado = (item.get("renovacao") or "NAO").upper() == "SIM"
-            tipo = "24" if renovado else "12"
-            limite = _adicionar_meses(inicio, 24 if renovado else 12)
+            regra = item.get("regra_prazo") or obter_regra_prazo("ESTAGIO", contrato=item)
+            tipo = "MAXIMO" if renovado else "INICIAL"
+            meses = int(regra["limite_maximo_meses"] if renovado else regra["vigencia_inicial_meses"])
+            limite = _adicionar_meses(inicio, meses)
             dias = (limite - hoje).days
         except (TypeError, ValueError):
             continue
-        if dias > 30 or item.get("confirmacao_centro") in ("RENOVACAO", "ENCERRAMENTO"):
+        if dias > int(regra["alerta_dias_1"]) or item.get("confirmacao_centro") in ("RENOVACAO", "ENCERRAMENTO"):
             continue
         quantidade = int(item.get("quantidade_avisos") or 0)
         numero = min(quantidade + 1, 3)
-        assunto, corpo = _mensagem_aviso_estagio(item, tipo, numero, limite.strftime("%d/%m/%Y"))
+        assunto, corpo = _mensagem_aviso_estagio(item, tipo, numero, limite.strftime("%d/%m/%Y"), meses)
         item = dict(item)
         item.update({
             "tipo_pendencia": tipo,
@@ -1023,8 +1021,7 @@ def registrar_envio_aviso_renovacao(cid):
     _somente_estagios()
     conn = get_conn()
     row = conn.execute("""
-        SELECT ct.id, ct.data_inicio, ct.renovacao, ct.status, ar.quantidade,
-               ar.confirmacao
+        SELECT ct.*, ar.quantidade, ar.confirmacao
         FROM contratos ct
         LEFT JOIN avisos_renovacao ar ON ar.contrato_id=ct.id
         WHERE ct.id=? AND ct.modalidade='ESTAGIO'
@@ -1033,9 +1030,12 @@ def registrar_envio_aviso_renovacao(cid):
         conn.close()
         abort(404)
     inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
-    tipo = "24" if (row["renovacao"] or "NAO").upper() == "SIM" else "12"
-    limite = _adicionar_meses(inicio, 24 if tipo == "24" else 12)
-    if (limite - date.today()).days > 30:
+    regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(row))
+    renovado = (row["renovacao"] or "NAO").upper() == "SIM"
+    tipo = "24" if renovado else "12"
+    meses = int(regra["limite_maximo_meses"] if renovado else regra["vigencia_inicial_meses"])
+    limite = _adicionar_meses(inicio, meses)
+    if (limite - date.today()).days > int(regra["alerta_dias_1"]):
         conn.close()
         flash("Este contrato ainda não entrou na janela de aviso.", "warning")
         return redirect(url_for("main.pendencias_renovacao"))
@@ -1067,7 +1067,7 @@ def confirmar_pendencia_renovacao(cid):
         abort(400)
     conn = get_conn()
     row = conn.execute("""
-        SELECT id,data_inicio,status,renovacao FROM contratos
+        SELECT * FROM contratos
         WHERE id=? AND modalidade='ESTAGIO'
     """, (cid,)).fetchone()
     if not row or row["status"] != "ATIVO" or (tipo == "RENOVACAO" and (row["renovacao"] or "NAO").upper() == "SIM"):
@@ -1076,7 +1076,8 @@ def confirmar_pendencia_renovacao(cid):
     hoje = date.today().isoformat()
     if tipo == "RENOVACAO":
         inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
-        novo_limite = _adicionar_meses(inicio, 24).isoformat()
+        regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(row))
+        novo_limite = _adicionar_meses(inicio, int(regra["limite_maximo_meses"])).isoformat()
         conn.execute("""
             UPDATE contratos SET renovacao='SIM',data_fim=?,
               observacoes=CASE WHEN COALESCE(observacoes,'')=''
@@ -1095,8 +1096,9 @@ def confirmar_pendencia_renovacao(cid):
         mensagem = "Renovação confirmada. O prazo foi atualizado para o limite de 24 meses e o contador do próximo ciclo foi zerado."
     else:
         inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
+        regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(row))
         renovado = (row["renovacao"] or "NAO").upper() == "SIM"
-        limite_vigente = _adicionar_meses(inicio, 24 if renovado else 12)
+        limite_vigente = _adicionar_meses(inicio, int(regra["limite_maximo_meses"] if renovado else regra["vigencia_inicial_meses"]))
         if renovado:
             conn.execute("""
                 UPDATE contratos SET data_fim=COALESCE(data_fim,?)
