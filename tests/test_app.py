@@ -682,3 +682,59 @@ def test_confirmed_closure_auto_ends_contract_and_releases_active_quota(tmp_path
     assert "prazo atingido" in contract["motivo_termino"]
     assert models.vagas_disponiveis(1, "ESTAGIO") == 5
     conn.close()
+
+
+
+def test_estagio_dashboard_is_compact_and_deadline_cards_filter_contracts(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+           VALUES ('Candidato na Fila', '33333333333', 'Administração', 'ESTAGIO', '2026-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+           VALUES ('Estagiario Prorrogado', '44444444444', 'Direito', 'ESTAGIO', '2025-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO contratos
+           (candidato_id, unidade_id, modalidade, data_inicio, data_fim, renovacao, status)
+           VALUES (3, 1, 'ESTAGIO', '2025-12-27', '2026-12-30', 'SIM', 'ATIVO')"""
+    )
+    conn.execute(
+        "INSERT INTO unidades (centro, nome, teto_estagios, teto_bolsas) VALUES (?,?,?,?)",
+        ("CENTRO SEM VAGAS", "Setor sem limite", 0, 0),
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    assert login(client, "ESTAGIO", "estagio").status_code == 200
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    assert b"VÃ­nculos ativos" in dashboard.data
+    assert b"Candidatos na fila" in dashboard.data
+    assert b"PendÃªncias de renovaÃ§Ã£o" in dashboard.data
+    assert b"Unidades cadastradas" not in dashboard.data
+    assert b"Candidato EstÃ¡gio" not in dashboard.data
+    assert b"Estagiario Prorrogado" not in dashboard.data
+    assert b"CÃ¡lculo diÃ¡rio" not in dashboard.data
+    assert b"Mostrar todos os centros" in dashboard.data
+    assert b"CENTRO SEM VAGAS" not in dashboard.data
+    assert b"prazo=regulares" in dashboard.data
+    assert b"prazo=prorrogados" in dashboard.data
+    assert b"prazo=renovacao" in dashboard.data
+    assert b"prazo=encerramento" in dashboard.data
+
+    all_centers = client.get("/?todos=1")
+    assert b"CENTRO SEM VAGAS" in all_centers.data
+
+    prorrogados = client.get("/contratos?status=ATIVO&prazo=prorrogados")
+    assert prorrogados.status_code == 200
+    assert b"Estagiario Prorrogado" in prorrogados.data
+    assert b"Candidato EstÃ¡gio" not in prorrogados.data
