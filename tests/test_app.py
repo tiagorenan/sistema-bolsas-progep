@@ -573,7 +573,7 @@ def test_prorrogacao_records_actual_end_date_and_rejects_more_than_24_months(tmp
     assert invalido.status_code == 200
     conn = models.get_conn()
     contrato = conn.execute("SELECT data_fim FROM contratos WHERE id=1").fetchone()
-    assert contrato["data_fim"] == "2027-02-01"
+    assert contrato["data_fim"] == "2028-02-01"
     conn.close()
 
 
