@@ -9,6 +9,10 @@ from ..utils.exports_module import (gerar_planilha_pagamento_estagios, gerar_pla
 
 main_bp = Blueprint('main', __name__)
 
+
+def _normalizar_cpf(value):
+    return re.sub(r"\D", "", value or "")
+
 # --- DASHBOARD ---
 @main_bp.route("/")
 def dashboard():
@@ -150,6 +154,10 @@ def candidatos():
 def novo_candidato():
     if request.method == "POST":
         f = request.form
+        cpf = _normalizar_cpf(f.get("cpf", ""))
+        if len(cpf) != 11:
+            flash("Informe um CPF com exatamente 11 dígitos.", "danger")
+            return redirect(url_for("main.novo_candidato"))
         conn = get_conn()
         try:
             conn.execute("""
@@ -157,7 +165,7 @@ def novo_candidato():
                 (nome, cpf, data_nascimento, email, contatos, bairro_cidade, curso, periodo,
                  modalidade_cota, campus, disponibilidade, modalidade, data_inscricao)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """, (f["nome"], f["cpf"], f.get("data_nascimento"), f.get("email"), f.get("contatos"),
+            """, (f["nome"], cpf, f.get("data_nascimento"), f.get("email"), f.get("contatos"),
                   f.get("bairro_cidade"), f["curso"], f.get("periodo"), f.get("modalidade_cota"),
                   f.get("campus"), f.get("disponibilidade"),
                   session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else f["modalidade"],
@@ -695,9 +703,13 @@ def novo_contrato():
     conn = get_conn()
     if request.method == "POST":
         f = request.form
-        cpf = re.sub(r"\D", "", f.get("cpf_busca", ""))
+        cpf = _normalizar_cpf(f.get("cpf_busca", ""))
         modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else f["modalidade"]
         unidade_id = int(f["unidade_id"])
+        if len(cpf) != 11:
+            conn.close()
+            flash("Informe um CPF com exatamente 11 dígitos.", "danger")
+            return redirect(url_for("main.novo_contrato"))
         
         # 1. Verifica se o candidato existe
         candidato = conn.execute("""SELECT id FROM candidatos
@@ -1062,12 +1074,15 @@ def editar_candidato(cid):
     if request.method == "POST":
         f = request.form
         try:
+            cpf = _normalizar_cpf(f.get("cpf", ""))
+            if len(cpf) != 11:
+                raise ValueError("Informe um CPF com exatamente 11 dígitos.")
             conn.execute("""
                 UPDATE candidatos SET nome=?, cpf=?, data_nascimento=?, email=?,
                 contatos=?, bairro_cidade=?, curso=?, periodo=?, modalidade_cota=?,
                 campus=?, disponibilidade=?
                 WHERE id=? AND modalidade=?
-            """, (f["nome"], f["cpf"], f.get("data_nascimento"), f.get("email"),
+            """, (f["nome"], cpf, f.get("data_nascimento"), f.get("email"),
                   f.get("contatos"), f.get("bairro_cidade"), f["curso"],
                   f.get("periodo"), f.get("modalidade_cota"), f.get("campus"),
                   f.get("disponibilidade"), cid, modalidade))
@@ -1576,6 +1591,7 @@ def atualizar_encaminhamento(eid):
         FROM encaminhamentos e WHERE e.id=? AND e.modalidade=?""",(eid,modalidade)).fetchone()
     if not row:
         conn.close(); abort(404)
+    aprovacao_concluida = False
     try:
         if status=="APROVADO":
             inicio=request.form.get("data_inicio","").strip()
@@ -1583,21 +1599,26 @@ def atualizar_encaminhamento(eid):
             try: datetime.strptime(inicio,"%Y-%m-%d")
             except ValueError: raise ValueError("A data de início informada é inválida.")
             pessoa=conn.execute("SELECT cpf FROM candidatos WHERE id=?",(row["candidato_id"],)).fetchone()
-            cpf_normalizado=re.sub(r"\D","",pessoa["cpf"] if pessoa else "")
-            existente=conn.execute("""SELECT ct.id FROM contratos ct
+            cpf_normalizado=_normalizar_cpf(pessoa["cpf"] if pessoa else "")
+            if len(cpf_normalizado) != 11:
+                raise ValueError("Não é possível aprovar: o CPF do candidato não possui exatamente 11 dígitos.")
+            ativos=conn.execute("""SELECT cd.cpf,u.nome AS unidade,u.centro
+                FROM contratos ct
                 JOIN candidatos cd ON cd.id=ct.candidato_id
-                WHERE REPLACE(REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/',''),' ','')=?
-                  AND ct.modalidade=? AND ct.status='ATIVO' LIMIT 1""",
-                (cpf_normalizado,modalidade)).fetchone()
+                JOIN unidades u ON u.id=ct.unidade_id
+                WHERE ct.modalidade=? AND ct.status='ATIVO'""", (modalidade,)).fetchall()
+            existente=next((item for item in ativos
+                if _normalizar_cpf(item["cpf"]) == cpf_normalizado
+                and len(_normalizar_cpf(item["cpf"])) == 11), None)
             if existente:
-                raise ValueError("Este CPF já possui um vínculo ativo nesta modalidade.")
-            if not existente:
-                conn.execute("""INSERT INTO contratos
-                    (candidato_id,unidade_id,modalidade,data_inicio,data_fim,valor_bolsa,aux_transporte,status)
-                    VALUES (?,?,?,?,?,?,?,'ATIVO')""",
-                    (row["candidato_id"],row["unidade_id"],modalidade,inicio,
-                     request.form.get("data_fim") or None,request.form.get("valor_bolsa") or 0,
-                     request.form.get("aux_transporte") or 0))
+                local=f"{existente['unidade']}/{existente['centro']}"
+                raise ValueError(f"Não é possível aprovar: este CPF já possui um vínculo ativo em {local}.")
+            conn.execute("""INSERT INTO contratos
+                (candidato_id,unidade_id,modalidade,data_inicio,data_fim,valor_bolsa,aux_transporte,status)
+                VALUES (?,?,?,?,?,?,?,'ATIVO')""",
+                (row["candidato_id"],row["unidade_id"],modalidade,inicio,
+                 request.form.get("data_fim") or None,request.form.get("valor_bolsa") or 0,
+                 request.form.get("aux_transporte") or 0))
         elif status=="REJEITADO":
             conn.execute("INSERT INTO rejeicoes (candidato_id,unidade_id,motivo,data_rejeicao) VALUES (?,?,?,?)",
                 (row["candidato_id"],row["unidade_id"],request.form.get("observacao","").strip() or "Não selecionado pelo departamento",date.today().isoformat()))
@@ -1612,6 +1633,7 @@ def atualizar_encaminhamento(eid):
         if row["vaga_id"] and status in ("APROVADO","REJEITADO","DESISTIU"):
             conn.execute("UPDATE vagas SET status=? WHERE id=?",("OCUPADA" if status=="APROVADO" else "ABERTA",row["vaga_id"]))
         conn.commit()
+        aprovacao_concluida = status == "APROVADO"
         flash("Candidato aprovado e vínculo ativo criado." if status=="APROVADO" else
               "Rejeição registrada. O candidato voltou à fila de disponíveis." if status=="REJEITADO" else
               "Retorno do departamento atualizado.","success")
@@ -1620,6 +1642,8 @@ def atualizar_encaminhamento(eid):
     except Exception:
         conn.rollback(); flash("Não foi possível registrar o retorno. Confira os campos obrigatórios; nenhuma alteração foi salva.","danger")
     finally: conn.close()
+    if aprovacao_concluida and modalidade == "ESTAGIO":
+        return redirect(url_for("main.contratos", modalidade="ESTAGIO", status="ATIVO"))
     return redirect(url_for("main.encaminhamentos"))
 
 

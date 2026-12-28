@@ -813,8 +813,10 @@ def test_approval_requires_start_date_and_creates_active_contract(tmp_path, monk
 
     approved = client.post("/encaminhamentos/1/status", data={
         "status": "APROVADO", "data_inicio": "2027-01-05", "valor_bolsa": "900",
-    })
-    assert approved.status_code == 302
+    }, follow_redirects=True)
+    assert approved.status_code == 200
+    assert "Candidata Aprovada".encode() in approved.data
+    assert "000.000.000-00".encode() in approved.data
     conn = models.get_conn()
     contrato = conn.execute(
         "SELECT status,data_inicio,valor_bolsa FROM contratos WHERE candidato_id=3"
@@ -1328,8 +1330,20 @@ def test_department_approval_cannot_create_second_active_contract_for_same_cpf(t
         "status": "APROVADO", "data_inicio": date.today().isoformat(),
     }, follow_redirects=True)
     assert response.status_code == 200
-    assert "Este CPF já possui um vínculo ativo".encode() in response.data
     conn = models.get_conn()
+    unidade_existente = conn.execute(
+        """SELECT u.nome,u.centro FROM contratos ct
+           JOIN unidades u ON u.id=ct.unidade_id
+           WHERE ct.candidato_id=1 AND ct.modalidade='ESTAGIO' AND ct.status='ATIVO'"""
+    ).fetchone()
+    mensagem_esperada = (
+        "Não é possível aprovar: este CPF já possui um vínculo ativo em "
+        f"{unidade_existente['nome']}/{unidade_existente['centro']}."
+    )
+    assert mensagem_esperada.encode() in response.data
+    encaminhamento = conn.execute("SELECT status FROM encaminhamentos WHERE id=1").fetchone()
+    assert encaminhamento["status"] == "EM_ANALISE"
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE candidato_id=3").fetchone()[0] == 0
     count = conn.execute(
         """SELECT COUNT(*) FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
            WHERE REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/','')='11111111111'
@@ -1337,3 +1351,57 @@ def test_department_approval_cannot_create_second_active_contract_for_same_cpf(t
     ).fetchone()[0]
     conn.close()
     assert count == 1
+
+
+def test_demo_candidates_receive_distinct_fake_cpfs_on_database_init(tmp_path, monkeypatch):
+    build_app(tmp_path, monkeypatch)
+    conn = models.get_conn()
+    for nome, curso in (
+        ("Ana Exemplo", "Curso DEMO A"),
+        ("Bruno Modelo", "Curso DEMO B"),
+        ("Carla Teste", "Curso DEMO C"),
+    ):
+        conn.execute(
+            """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+               VALUES (?, '000.000.000-00', ?, 'ESTAGIO', '2026-12-01')""",
+            (nome, curso),
+        )
+    conn.commit()
+    conn.close()
+
+    models.init_db()
+    conn = models.get_conn()
+    cpfs = {
+        row["nome"]: row["cpf"]
+        for row in conn.execute(
+            "SELECT nome,cpf FROM candidatos WHERE nome IN ('Ana Exemplo','Bruno Modelo','Carla Teste')"
+        ).fetchall()
+    }
+    conn.close()
+    assert cpfs == {
+        "Ana Exemplo": "90000000001",
+        "Bruno Modelo": "90000000002",
+        "Carla Teste": "90000000003",
+    }
+    assert len(set(cpfs.values())) == 3
+
+
+def test_cpf_mask_is_present_on_search_and_registration_screens(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    for path in (
+        "/candidatos", "/candidatos/novo", "/candidatos/1/editar",
+        "/contratos?modalidade=ESTAGIO", "/contratos/novo", "/contratos/encerrados",
+    ):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert b'maxlength="14"' in response.data, path
+
+    candidate_list = client.get("/candidatos")
+    assert b"111.111.111-11" in candidate_list.data
+    active_contracts = client.get("/contratos?modalidade=ESTAGIO")
+    assert b"111.111.111-11" in active_contracts.data

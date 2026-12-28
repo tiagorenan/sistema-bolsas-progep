@@ -80,5 +80,27 @@
 <script>
 (()=>{const token={{ csrf_token()|tojson }};document.querySelectorAll('form[method="post" i],form:not([method])').forEach(form=>{if(!form.querySelector('input[name="csrf_token"]')){const input=document.createElement('input');input.type='hidden';input.name='csrf_token';input.value=token;form.appendChild(input)}})})();
 </script>
+<script>
+(()=>{
+  const formatCpf = value => {
+    const digits = String(value || "").replace(/\D/g, "").slice(0, 11);
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return digits.slice(0,3) + "." + digits.slice(3);
+    if (digits.length <= 9) return digits.slice(0,3) + "." + digits.slice(3,6) + "." + digits.slice(6);
+    return digits.slice(0,3) + "." + digits.slice(3,6) + "." + digits.slice(6,9) + "-" + digits.slice(9);
+  };
+  document.querySelectorAll('input[name="cpf"], input[name="cpf_busca"], input[id*="cpf" i]').forEach(input => {
+    if (input.type === "hidden") return;
+    input.setAttribute("maxlength", "14");
+    input.setAttribute("inputmode", "numeric");
+    input.setAttribute("autocomplete", "off");
+    input.addEventListener("input", () => {
+      const formatted = formatCpf(input.value);
+      if (input.value !== formatted) input.value = formatted;
+    });
+    input.value = formatCpf(input.value);
+  });
+})();
+</script>
 {% block scripts %}{% endblock %}
 </body></html>

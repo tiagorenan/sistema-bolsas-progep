@@ -521,6 +521,15 @@ def create_app():
         except (TypeError, ValueError):
             return value
 
+    @app.template_filter("cpf")
+    def fmt_cpf(value):
+        if value is None:
+            return "—"
+        digits = re.sub(r"\D", "", str(value))
+        if len(digits) != 11:
+            return value
+        return f"{digits[:3]}.{digits[3:6]}.{digits[6:9]}-{digits[9:]}"
+
     @app.template_filter("brl")
     def brl(value):
         try:
