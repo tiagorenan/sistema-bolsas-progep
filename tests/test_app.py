@@ -1503,6 +1503,11 @@ def test_consulta_geral_lists_people_alphabetically_and_opens_cpf_dossier(tmp_pa
            VALUES (1,1,'ESTAGIO','EM_ANALISE','2026-12-20','2026-12-21','E-mail enviado ao departamento')"""
     )
     conn.execute(
+        """INSERT INTO encaminhamentos
+           (candidato_id,unidade_id,modalidade,status,data_envio,data_resposta,observacao_resposta)
+           VALUES (1,1,'ESTAGIO','REJEITADO','2026-12-20','2026-12-22','Perfil não selecionado')"""
+    )
+    conn.execute(
         """INSERT INTO rejeicoes (candidato_id,unidade_id,motivo,data_rejeicao)
            VALUES (1,1,'Perfil não selecionado','2026-12-22')"""
     )
@@ -1522,6 +1527,7 @@ def test_consulta_geral_lists_people_alphabetically_and_opens_cpf_dossier(tmp_pa
     assert b"Linha do tempo" in dossier.data
     assert b"Aguardando resposta" in dossier.data
     assert b"Perfil n" in dossier.data
+    assert dossier.data.count(b"Rejeitado") == 1
     assert "Vínculo de estágio / bolsa".encode() in dossier.data
     with client.session_transaction() as sess:
         sess["role"] = "GESTOR"
