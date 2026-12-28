@@ -1440,6 +1440,26 @@ def test_consulta_geral_list_search_and_person_dossier_render(tmp_path, monkeypa
     assert by_cpf.status_code == 200
     assert "Candidato Estágio".encode() in by_cpf.data
 
+    conn = models.get_conn()
+    candidate = conn.execute(
+        "SELECT id FROM candidatos WHERE cpf=? AND modalidade='ESTAGIO'",
+        ("11111111111",),
+    ).fetchone()
+    unit = conn.execute(
+        "SELECT id FROM unidades WHERE centro=? AND nome=?",
+        ("CCEN", "Setor de Testes"),
+    ).fetchone()
+    assert candidate is not None
+    assert unit is not None
+    conn.execute(
+        """INSERT INTO contratos
+           (candidato_id, unidade_id, modalidade, data_inicio, status, valor_bolsa)
+           VALUES (?, ?, 'ESTAGIO', '2026-02-01', 'ATIVO', 900)""",
+        (candidate["id"], unit["id"]),
+    )
+    conn.commit()
+    conn.close()
+
     dossier = client.get("/consulta-geral/11111111111")
     assert dossier.status_code == 200
     assert "Candidato Estágio".encode() in dossier.data
