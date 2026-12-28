@@ -436,6 +436,7 @@ def contratos():
         q += " AND cd.nome LIKE ?"
         params.append(f"%{nome}%")
     registros = conn.execute(q + " ORDER BY cd.nome", params).fetchall()
+    unidades_edicao = conn.execute("SELECT id,centro,nome FROM unidades ORDER BY centro,nome").fetchall() if modalidade == "ESTAGIO" else []
     conn.close()
     prazos_por_id = {item["id"]: item for item in calcular_prazos(modalidade)}
     lista = []
@@ -456,7 +457,7 @@ def contratos():
         if prazo_filtro in categorias_prazo and item.get("cor_prazo") not in categorias_prazo[prazo_filtro]:
             continue
         lista.append(item)
-    return render_template("contratos.html", lista=lista, modalidade=modalidade,
+    return render_template("contratos.html", lista=lista, modalidade=modalidade, unidades=unidades_edicao,
                            status_sel=status, nome_sel=nome, prazo_sel=prazo_filtro)
 
 @main_bp.route("/contratos/<int:cid>")
