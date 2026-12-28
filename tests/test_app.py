@@ -1330,7 +1330,7 @@ def test_department_approval_cannot_create_second_active_contract_for_same_cpf(t
         "status": "APROVADO", "data_inicio": date.today().isoformat(),
     }, follow_redirects=True)
     assert response.status_code == 200
-    assert "Não é possível aprovar: este CPF já possui um vínculo ativo em Setor de Testes/CCEN.".encode() in response.data
+    assert "Não é possível aprovar: este CPF já possui um vínculo ativo em Setor de Testes/CCEN.".encode() in response.data, response.data.decode("utf-8")
     conn = models.get_conn()
     encaminhamento = conn.execute("SELECT status FROM encaminhamentos WHERE id=1").fetchone()
     assert encaminhamento["status"] == "EM_ANALISE"
