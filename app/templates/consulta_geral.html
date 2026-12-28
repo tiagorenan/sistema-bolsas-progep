@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Consulta Geral – SUGEB{% endblock %}{% block page_title %}Consulta Geral{% endblock %}
+{% block content %}
+<div class="page-intro"><h2>Histórico de pessoas</h2><p>Consulte candidatos e pessoas com vínculos registrados. A lista é organizada alfabeticamente pelo nome completo.</p></div>
+<div class="card mb-3"><div class="card-body"><form method="get" class="row g-2 align-items-end"><div class="col-12 col-md-9"><label class="form-label mb-1">Buscar por CPF ou nome</label><input name="q" class="form-control" value="{{ termo }}" placeholder="000.000.000-00 ou nome completo" maxlength="120" autocomplete="off"></div><div class="col-12 col-md-3"><button class="btn btn-ufpe w-100">Buscar</button></div></form></div></div>
+<div class="card"><div class="card-header">{{ lista|length }} pessoa(s)</div><div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><th>Nome completo</th><th>CPF</th><th>Curso</th><th>Contato</th><th>Candidaturas</th><th></th></tr></thead><tbody>
+{% for p in lista %}<tr><td class="fw-semibold">{{ p.nome }}</td><td>{{ p.cpf|cpf }}</td><td>{{ p.curso or '—' }}</td><td>{{ p.email or p.contatos or '—' }}</td><td>{{ p.candidaturas }}</td><td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.dossie_pessoa',cpf=p.cpf) }}">Abrir ficha</a></td></tr>{% else %}<tr><td colspan="6" class="text-center text-muted py-4">Nenhuma pessoa encontrada.</td></tr>{% endfor %}
+</tbody></table></div></div>{% endblock %}
