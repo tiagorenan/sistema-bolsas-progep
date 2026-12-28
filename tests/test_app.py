@@ -1186,11 +1186,11 @@ def test_estagiarios_list_uses_cpf_and_deadline_filters_for_all_active_links(tmp
 
     by_cpf = client.get("/contratos?modalidade=ESTAGIO&cpf=444.444.444-44")
     assert "Vínculo em renova".encode() in by_cpf.data
-    assert b"Candidato Estágio" not in by_cpf.data
+    assert "Candidato Estágio".encode() not in by_cpf.data
 
     by_deadline = client.get("/contratos?modalidade=ESTAGIO&prazo=renovacao")
     assert "Vínculo em renovação".encode() in by_deadline.data
-    assert b"Candidato Estágio" not in by_deadline.data
+    assert "Candidato Estágio".encode() not in by_deadline.data
 
 
 def test_rehire_is_allowed_after_only_ended_contracts_but_active_duplicate_is_blocked(tmp_path, monkeypatch):
