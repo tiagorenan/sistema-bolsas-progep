@@ -1563,3 +1563,55 @@ def test_bulk_deletion_controls_render_on_all_requested_screens(tmp_path, monkey
         assert "Senha do Administrador".encode() in response.data
         assert "js-delete-record".encode() in response.data
 
+def test_consulta_geral_deletion_removes_all_courses_for_selected_cpf(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    _create_admin_account()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome, cpf, curso, modalidade, data_inscricao)
+           VALUES ('Candidato Estágio', '11111111111', 'Outro curso', 'ESTAGIO', '2026-01-15')"""
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    response = client.post("/registros/excluir", data={
+        "tipo": "pessoa", "ids": ["111.111.111-11"], "senha_administrador": "senha-admin-segura"
+    }, follow_redirects=True)
+    assert response.status_code == 200
+
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM candidatos WHERE cpf='11111111111'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE candidato_id=1").fetchone()[0] == 0
+    conn.close()
+
+
+def test_contract_deletion_keeps_candidate_and_is_scoped_to_current_modality(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    _create_admin_account()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "BOLSA"
+
+    client.post("/registros/excluir", data={
+        "tipo": "contrato_ativo", "ids": ["1"], "senha_administrador": "senha-admin-segura"
+    })
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE id=1").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM candidatos WHERE id=1").fetchone()[0] == 1
+    conn.close()
+
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    client.post("/registros/excluir", data={
+        "tipo": "contrato_ativo", "ids": ["1"], "senha_administrador": "senha-admin-segura"
+    })
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE id=1").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM candidatos WHERE id=1").fetchone()[0] == 1
+    conn.close()
+
