@@ -132,8 +132,11 @@ def consulta_geral():
         item=dict(row); key=_normalizar_cpf(item.get("cpf")) or f"sem-cpf-{item['id']}"
         if termo and ((cpf_termo and cpf_termo not in key) or (not cpf_termo and termo.casefold() not in (item.get("nome") or "").casefold())): continue
         if key not in pessoas: pessoas[key]={"cpf":key,"nome":item.get("nome") or "","curso":item.get("curso") or "",
-          "email":item.get("email") or "","contatos":item.get("contatos") or "","candidaturas":0}
+          "email":item.get("email") or "","contatos":item.get("contatos") or "","candidaturas":0,
+          "data_registro":item.get("data_inscricao") or ""}
         p=pessoas[key]; p["candidaturas"]+=1
+        if item.get("data_inscricao") and (not p.get("data_registro") or item["data_inscricao"]<p["data_registro"]):
+            p["data_registro"]=item["data_inscricao"]
         if not p["email"] and item.get("email"): p["email"]=item["email"]
         if not p["contatos"] and item.get("contatos"): p["contatos"]=item["contatos"]
     conn.close()
