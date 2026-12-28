@@ -1208,6 +1208,7 @@ def test_rehire_is_allowed_after_only_ended_contracts_but_active_duplicate_is_bl
            (candidato_id,unidade_id,modalidade,data_inicio,data_termino,status,motivo_termino)
            VALUES (3,1,'ESTAGIO','2024-01-01','2024-12-31','ENCERRADO','Fim de vínculo anterior')"""
     )
+    conn.execute("UPDATE unidades SET teto_estagios=5 WHERE id=1")
     conn.commit()
     conn.close()
 
