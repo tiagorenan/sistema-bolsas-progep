@@ -37,18 +37,18 @@ def _thin_border():
 # ─── EXCEL PAGAMENTO ──────────────────────────────────────────────────
 
 def gerar_planilha_pagamento_estagios(contratos: list, mes_ref: str) -> str:
+    """Gera a folha mensal e uma aba auxiliar com pendências de conferência."""
     wb = Workbook()
     ws = wb.active
     ws.title = "Pagamento Estágios"
 
-    # Cabeçalho institucional
     ws.merge_cells("A1:N1")
     ws["A1"] = "UNIVERSIDADE FEDERAL DE PERNAMBUCO"
     ws["A1"].font = Font(bold=True, size=12)
     ws["A1"].alignment = Alignment(horizontal="center")
 
     ws.merge_cells("A2:N2")
-    ws["A2"] = "PRO-REITORIA DE GESTÃO DE PESSOAS E QUALIDADE DE VIDA"
+    ws["A2"] = "PRÓ-REITORIA DE GESTÃO DE PESSOAS E QUALIDADE DE VIDA"
     ws["A2"].font = Font(bold=True)
     ws["A2"].alignment = Alignment(horizontal="center")
 
@@ -57,56 +57,89 @@ def gerar_planilha_pagamento_estagios(contratos: list, mes_ref: str) -> str:
     ws["A3"].alignment = Alignment(horizontal="center")
 
     ws.merge_cells("A4:N4")
-    ws["A4"] = f"Folha de Pagamento – Programa Institucional de Estágios (Não Obrigatório) | Mês: {mes_ref.upper()}"
+    ws["A4"] = f"Folha de Pagamento – Programa Institucional de Estágios (Não Obrigatório) | Competência: {mes_ref}"
     ws["A4"].font = Font(bold=True)
-    ws["A4"].alignment = Alignment(horizontal="center")
+    ws["A4"].alignment = Alignment(horizontal="center", wrap_text=True)
 
-    ws.append([])  # linha 5 vazia
+    ws.merge_cells("A5:N5")
+    ws["A5"] = f"Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M')} | Registros: {len(contratos)}"
+    ws["A5"].alignment = Alignment(horizontal="center")
+    ws.append([])
 
-    # Cabeçalhos de coluna
     cols = ["#", "NOME", "CENTRO", "UNIDADE", "CPF", "INÍCIO", "BOLSA",
             "AUX. TRANSPORTE", "BANCO", "AGÊNCIA", "CONTA CORRENTE",
             "RETROATIVO", "OBS. RETROATIVOS", "PROCESSO"]
     ws.append(cols)
-    header_row = ws.max_row
-    for col_idx, _ in enumerate(cols, 1):
+    header_row = 7
+    for col_idx in range(1, len(cols) + 1):
         cell = ws.cell(row=header_row, column=col_idx)
         cell.font = _header_style()
         cell.fill = _fill("1F497D")
-        cell.alignment = Alignment(horizontal="center", wrap_text=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = _thin_border()
 
-    # Dados
+    pendencias_rows = []
     for i, ct in enumerate(contratos, 1):
         row = [
-            i,
-            ct.get("nome", ""),
-            ct.get("centro", ""),
-            ct.get("unidade", ""),
-            ct.get("cpf", ""),
-            ct.get("data_inicio", ""),
-            ct.get("valor_bolsa", 0),
-            ct.get("aux_transporte", 0),
-            ct.get("banco", ""),
-            ct.get("agencia", ""),
-            ct.get("conta", ""),
-            ct.get("retroativo", 0),
-            ct.get("obs_retroativo", ""),
+            i, ct.get("nome", ""), ct.get("centro", ""), ct.get("unidade", ""),
+            ct.get("cpf", ""), ct.get("data_inicio", ""),
+            ct.get("valor_bolsa", 0) or 0, ct.get("aux_transporte", 0) or 0,
+            ct.get("banco", ""), ct.get("agencia", ""), ct.get("conta", ""),
+            ct.get("retroativo", 0) or 0, ct.get("obs_retroativo", ""),
             ct.get("processo", ""),
         ]
         ws.append(row)
         dr = ws.max_row
         for col_idx in range(1, len(cols) + 1):
-            ws.cell(row=dr, column=col_idx).border = _thin_border()
+            cell = ws.cell(row=dr, column=col_idx)
+            cell.border = _thin_border()
             if i % 2 == 0:
-                ws.cell(row=dr, column=col_idx).fill = _fill("DCE6F1")
+                cell.fill = _fill("DCE6F1")
+        for col_idx in (7, 8, 12):
+            ws.cell(row=dr, column=col_idx).number_format = '"R$" #,##0.00'
+        cpf_digits = re.sub(r"\D", "", str(ct.get("cpf", "")))
+        if len(cpf_digits) == 11:
+            ws.cell(row=dr, column=5).value = f"{cpf_digits[:3]}.{cpf_digits[3:6]}.{cpf_digits[6:9]}-{cpf_digits[9:]}"
+        if ct.get("pendencias"):
+            pendencias_rows.append([
+                ct.get("nome", ""), ct.get("cpf", ""), ct.get("centro", ""),
+                ct.get("unidade", ""), "; ".join(ct["pendencias"]),
+            ])
 
-    # Larguras
-    widths = [5, 30, 20, 25, 16, 12, 12, 16, 8, 10, 16, 12, 30, 15]
-    for i, w in enumerate(widths, 1):
-        ws.column_dimensions[get_column_letter(i)].width = w
+    widths = [5, 30, 20, 25, 16, 12, 14, 17, 18, 12, 18, 14, 32, 20]
+    for i, width in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+    ws.freeze_panes = "A8"
+    ws.auto_filter.ref = f"A7:N{ws.max_row}"
+    ws.sheet_view.showGridLines = False
+    ws.row_dimensions[7].height = 34
 
-    fname = f"pagamento_estagios_{mes_ref.replace('/', '_')}.xlsx"
+    audit = wb.create_sheet("Conferência")
+    audit.merge_cells("A1:E1")
+    audit["A1"] = f"Pendências de conferência – Estágios – {mes_ref}"
+    audit["A1"].font = Font(bold=True, size=12)
+    audit["A1"].alignment = Alignment(horizontal="center")
+    audit_headers = ["NOME", "CPF", "CENTRO", "UNIDADE", "PENDÊNCIAS"]
+    for ci, value in enumerate(audit_headers, 1):
+        cell = audit.cell(row=3, column=ci, value=value)
+        cell.font = _header_style()
+        cell.fill = _fill("9C0006")
+        cell.alignment = Alignment(horizontal="center", wrap_text=True)
+        cell.border = _thin_border()
+    for ri, row in enumerate(pendencias_rows, 4):
+        for ci, value in enumerate(row, 1):
+            cell = audit.cell(row=ri, column=ci, value=value)
+            cell.border = _thin_border()
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+    for col, width in zip("ABCDE", [30, 18, 18, 26, 70]):
+        audit.column_dimensions[col].width = width
+    audit.freeze_panes = "A4"
+    audit.auto_filter.ref = f"A3:E{max(3, audit.max_row)}"
+    audit.sheet_view.showGridLines = False
+    if not pendencias_rows:
+        audit["A4"] = "Nenhuma pendência identificada automaticamente."
+
+    fname = f"pagamento_estagios_{mes_ref}.xlsx"
     path = os.path.join(EXPORT_DIR, fname)
     wb.save(path)
     return path
