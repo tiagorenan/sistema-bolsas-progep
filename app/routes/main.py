@@ -50,8 +50,15 @@ def dashboard():
             ) ct ON ct.unidade_id=u.id
             GROUP BY u.centro ORDER BY u.centro
         """).fetchall()
+        pagamentos_fechados = c.execute("""
+            SELECT p.id,p.competencia,ct.modalidade
+            FROM pagamentos p JOIN contratos ct ON ct.id=p.contrato_id
+            WHERE p.status='FECHADO'
+            ORDER BY p.competencia DESC,p.id DESC LIMIT 100
+        """).fetchall()
         conn.close()
-        return render_template("gestor_dashboard.html", stats=stats, ocupacao=ocupacao)
+        return render_template("gestor_dashboard.html", stats=stats, ocupacao=ocupacao,
+                               pagamentos_fechados=pagamentos_fechados)
 
     modalidade = role if role in ("ESTAGIO", "BOLSA") else "ESTAGIO"
     fila = c.execute("""
@@ -160,6 +167,10 @@ def dossie_pessoa(cpf):
       WHERE r.candidato_id IN (""" + marks + ") ORDER BY r.data_rejeicao,r.id",params).fetchall()]
     convocacoes=[dict(r) for r in conn.execute("""SELECT cv.*,u.nome AS unidade,u.centro FROM convocacoes cv JOIN unidades u ON u.id=cv.unidade_id
       WHERE cv.candidato_id IN (""" + marks + ") ORDER BY cv.data_envio,cv.id",params).fetchall()]
+    historico_pagamentos=[dict(r) for r in conn.execute("""SELECT p.*,cd.nome,cd.cpf,ct.modalidade
+      FROM pagamentos p JOIN contratos ct ON ct.id=p.contrato_id
+      JOIN candidatos cd ON cd.id=ct.candidato_id
+      WHERE ct.modalidade=? AND ct.candidato_id IN (""" + marks + ") ORDER BY p.competencia DESC,p.id", (modalidade,)+params).fetchall()]
     conn.close(); eventos=[]
     for c in candidatos:
         eventos.append({"data":c.get("data_inscricao") or "","tipo":"Inscrição","titulo":"Inscrição recebida",
@@ -182,7 +193,7 @@ def dossie_pessoa(cpf):
             eventos.append({"data":ct.get("data_termino") or ct.get("data_fim") or "","tipo":"Desligamento","titulo":"Encerramento do vínculo","descricao":ct.get("motivo_termino") or "Motivo não informado.","status":"Encerrado"})
     eventos.sort(key=lambda e:((e.get("data") or ""),e.get("tipo") or ""))
     principal=sorted(candidatos,key=lambda c:(c.get("nome") or "").casefold())[0]
-    return render_template("dossie_pessoa.html",pessoa=principal,candidatos=candidatos,contratos=contratos,eventos=eventos,cpf=cpf_norm,modalidade=modalidade)
+    return render_template("dossie_pessoa.html",pessoa=principal,candidatos=candidatos,contratos=contratos,eventos=eventos,historico_pagamentos=historico_pagamentos,cpf=cpf_norm,modalidade=modalidade)
 
 
 # --- CANDIDATOS ---
@@ -606,6 +617,9 @@ def detalhe_contrato(cid):
     frequencias = conn.execute(
         "SELECT * FROM frequencias WHERE contrato_id=? ORDER BY mes_ref DESC", (cid,)
     ).fetchall()
+    historico_pagamentos = conn.execute(
+        "SELECT * FROM pagamentos WHERE contrato_id=? ORDER BY competencia DESC", (cid,)
+    ).fetchall()
     unidades = conn.execute("SELECT id,centro,nome FROM unidades ORDER BY centro,nome").fetchall()
     conn.close()
     prazo = next((item for item in calcular_prazos(modalidade) if item["id"] == cid), None)
@@ -621,7 +635,7 @@ def detalhe_contrato(cid):
     except (TypeError, ValueError):
         pode_prorrogar = False
         limite_maximo_iso = ""
-    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, unidades=unidades, abrir_edicao=request.args.get("editar") == "1", prazo=prazo,
+    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, historico_pagamentos=historico_pagamentos, unidades=unidades, abrir_edicao=request.args.get("editar") == "1", prazo=prazo,
                            regra=regra, pode_prorrogar=pode_prorrogar, limite_maximo_iso=limite_maximo_iso)
 
 
@@ -1148,71 +1162,94 @@ def regras_prazo():
     return render_template("regras_prazo.html", regras=regras)
 
 
-def _dados_folha_estagios(mes_ref):
-    """Retorna os vínculos que tiveram vigência em algum dia da competência."""
+def _dados_folha_pagamentos(mes_ref, modalidade):
+    """Monta a competência a partir dos vínculos e sobrepõe o histórico já salvo."""
     try:
         inicio_mes = datetime.strptime(mes_ref, "%Y-%m").date().replace(day=1)
     except (TypeError, ValueError):
         raise ValueError("Selecione uma competência válida.")
-
     if inicio_mes.strftime("%Y-%m") != mes_ref:
         raise ValueError("Selecione uma competência válida.")
-
     if inicio_mes.month == 12:
         proximo_mes = date(inicio_mes.year + 1, 1, 1)
     else:
         proximo_mes = date(inicio_mes.year, inicio_mes.month + 1, 1)
     fim_mes = proximo_mes.fromordinal(proximo_mes.toordinal() - 1)
-
     conn = get_conn()
     try:
         rows = conn.execute("""
-            SELECT ct.*, cd.nome, cd.cpf, cd.curso,
-                   u.nome AS unidade, u.centro
+            SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro
             FROM contratos ct
             JOIN candidatos cd ON cd.id=ct.candidato_id
             JOIN unidades u ON u.id=ct.unidade_id
-            WHERE ct.modalidade='ESTAGIO'
-              AND (ct.status='ATIVO' OR (ct.status='ENCERRADO' AND ct.data_termino IS NOT NULL))
-              AND COALESCE(ct.motivo_termino,'') NOT LIKE ?
-              AND ct.data_inicio <= ?
-              AND COALESCE(ct.data_termino, ct.data_fim, '9999-12-31') >= ?
+            WHERE ct.modalidade=?
+              AND (
+                ((ct.status='ATIVO' OR (ct.status='ENCERRADO' AND ct.data_termino IS NOT NULL))
+                  AND COALESCE(ct.motivo_termino,'') NOT LIKE ?
+                  AND ct.data_inicio <= ?
+                  AND COALESCE(ct.data_termino, ct.data_fim, '9999-12-31') >= ?)
+                OR EXISTS (SELECT 1 FROM pagamentos p
+                           WHERE p.contrato_id=ct.id AND p.competencia=?)
+              )
             ORDER BY u.centro, u.nome, cd.nome, ct.id
-        """, ("Cancelado:%", fim_mes.isoformat(), inicio_mes.isoformat())).fetchall()
+        """, (modalidade, "Cancelado:%", fim_mes.isoformat(), inicio_mes.isoformat(), mes_ref)).fetchall()
+        saved = conn.execute("""
+            SELECT p.* FROM pagamentos p
+            JOIN contratos ct ON ct.id=p.contrato_id
+            WHERE p.competencia=? AND ct.modalidade=?
+        """, (mes_ref, modalidade)).fetchall()
+        saved_by_contract = {int(row["contrato_id"]): dict(row) for row in saved}
+        saved_months = [r["competencia"] for r in conn.execute(
+            """SELECT DISTINCT p.competencia FROM pagamentos p
+               JOIN contratos ct ON ct.id=p.contrato_id
+               WHERE ct.modalidade=? ORDER BY p.competencia DESC""", (modalidade,)
+        ).fetchall()]
     finally:
         conn.close()
-
     registros = []
     for row in rows:
         item = dict(row)
+        payment = saved_by_contract.get(int(item["id"]))
+        if payment:
+            for field in ("valor_bolsa", "valor_transporte", "valor_retroativo",
+                          "obs_retroativo", "banco", "agencia", "conta", "processo"):
+                item[field] = payment.get(field)
+            item["aux_transporte"] = payment.get("valor_transporte")
+            item["retroativo"] = payment.get("valor_retroativo") or 0
+            item["pagamento_status"] = payment.get("status") or "PREVIA"
+            item["pagamento_id"] = payment.get("id")
+        else:
+            retroativo_base = float(item.get("retroativo") or 0)
+            item["valor_transporte"] = item.get("aux_transporte") or 0
+            item["valor_retroativo"] = 0
+            item["retroativo"] = 0
+            item["obs_retroativo"] = ""
+            item["pagamento_status"] = "PREVIA"
+            item["pagamento_id"] = None
+            item["retroativo_cadastro_ignorado"] = retroativo_base > 0
         pendencias = []
         if not item.get("valor_bolsa") or float(item.get("valor_bolsa") or 0) <= 0:
             pendencias.append("Valor da bolsa não informado")
-        if item.get("aux_transporte") is None:
+        if modalidade == "ESTAGIO" and item.get("aux_transporte") is None:
             pendencias.append("Auxílio-transporte não informado")
-        if not item.get("banco"):
-            pendencias.append("Banco não informado")
-        if not item.get("agencia"):
-            pendencias.append("Agência não informada")
-        if not item.get("conta"):
-            pendencias.append("Conta corrente não informada")
-        if not item.get("processo"):
-            pendencias.append("Processo não informado")
-        if float(item.get("retroativo") or 0) > 0:
-            pendencias.append("Retroativo sem competência própria cadastrada; validar para evitar repetição")
-            if not item.get("obs_retroativo"):
-                pendencias.append("Justificativa do retroativo não informada")
+        for field, message in (("banco","Banco não informado"),("agencia","Agência não informada"),
+                               ("conta","Conta corrente não informada"),("processo","Processo não informado")):
+            if not item.get(field):
+                pendencias.append(message)
+        if float(item.get("retroativo") or 0) > 0 and not item.get("obs_retroativo"):
+            pendencias.append("Justificativa do retroativo não informada")
+        if item.get("retroativo_cadastro_ignorado"):
+            pendencias.append("Retroativo sem competência própria no cadastro-base foi zerado nesta prévia; informe somente no mês devido")
         try:
             data_inicio_vinculo = datetime.strptime(item.get("data_inicio"), "%Y-%m-%d").date()
-            data_fim_vinculo_raw = item.get("data_termino") or item.get("data_fim")
-            data_fim_vinculo = datetime.strptime(data_fim_vinculo_raw, "%Y-%m-%d").date() if data_fim_vinculo_raw else None
+            data_fim_raw = item.get("data_termino") or item.get("data_fim")
+            data_fim_vinculo = datetime.strptime(data_fim_raw, "%Y-%m-%d").date() if data_fim_raw else None
             if data_inicio_vinculo > inicio_mes or (data_fim_vinculo and data_fim_vinculo < fim_mes):
                 pendencias.append("Vigência parcial na competência; conferir proporcionalidade")
         except (TypeError, ValueError):
             pendencias.append("Datas do vínculo precisam de conferência")
         item["pendencias"] = pendencias
         registros.append(item)
-
     cpfs = {}
     for item in registros:
         cpf = _normalizar_cpf(item.get("cpf"))
@@ -1222,33 +1259,103 @@ def _dados_folha_estagios(mes_ref):
         if len(itens) > 1:
             for item in itens:
                 item["pendencias"].append("Mais de um vínculo na competência para o mesmo CPF")
+    return registros, inicio_mes, fim_mes, saved_months
 
-    return registros, inicio_mes, fim_mes
+
+def _render_pagamento(modalidade, mes_ref=None):
+    mes_ref = mes_ref or request.args.get("mes", date.today().strftime("%Y-%m"))
+    try:
+        registros, inicio_mes, fim_mes, competencias_salvas = _dados_folha_pagamentos(mes_ref, modalidade)
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        mes_ref = date.today().strftime("%Y-%m")
+        registros, inicio_mes, fim_mes, competencias_salvas = _dados_folha_pagamentos(mes_ref, modalidade)
+    total_bolsa = sum(float(item.get("valor_bolsa") or 0) for item in registros)
+    total_transporte = sum(float(item.get("aux_transporte") or item.get("valor_transporte") or 0) for item in registros)
+    total_retroativo = sum(float(item.get("retroativo") or 0) for item in registros)
+    pendentes = sum(1 for item in registros if item["pendencias"])
+    fechado = any(item.get("pagamento_status") == "FECHADO" for item in registros)
+    return render_template(
+        "pagamento_estagios.html", modalidade=modalidade, mes_ref=mes_ref, registros=registros,
+        total_bolsa=total_bolsa, total_transporte=total_transporte,
+        total_retroativo=total_retroativo, pendentes=pendentes,
+        inicio_mes=inicio_mes.isoformat(), fim_mes=fim_mes.isoformat(),
+        competencias_salvas=competencias_salvas,
+        titulo="Pagamento de Estágios" if modalidade == "ESTAGIO" else "Pagamento de Bolsas PROMULTI",
+        fechado=fechado,
+    )
 
 
 @main_bp.route("/pagamento/estagios")
 def pagamento_estagios():
     if session.get("role") != "ESTAGIO":
         abort(403)
-    mes_ref = request.args.get("mes", date.today().strftime("%Y-%m"))
-    try:
-        registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
-    except ValueError as exc:
-        flash(str(exc), "danger")
-        mes_ref = date.today().strftime("%Y-%m")
-        registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
+    return _render_pagamento("ESTAGIO")
 
-    total_bolsa = sum(float(item.get("valor_bolsa") or 0) for item in registros)
-    total_transporte = sum(float(item.get("aux_transporte") or 0) for item in registros)
-    total_retroativo = sum(float(item.get("retroativo") or 0) for item in registros)
-    pendentes = sum(1 for item in registros if item["pendencias"])
-    return render_template(
-        "pagamento_estagios.html",
-        modalidade="ESTAGIO", mes_ref=mes_ref, registros=registros,
-        total_bolsa=total_bolsa, total_transporte=total_transporte,
-        total_retroativo=total_retroativo, pendentes=pendentes,
-        inicio_mes=inicio_mes.isoformat(), fim_mes=fim_mes.isoformat(),
-    )
+
+@main_bp.route("/pagamento/bolsas")
+def pagamento_bolsas():
+    if session.get("role") != "BOLSA":
+        abort(403)
+    return _render_pagamento("BOLSA")
+
+
+def _persistir_competencia_pagamento(modalidade, mes_ref, status):
+    registros, _, _, _ = _dados_folha_pagamentos(mes_ref, modalidade)
+    if not registros:
+        raise ValueError("Não há vínculos elegíveis para esta competência.")
+    campos_texto = {"banco", "agencia", "conta", "obs_retroativo", "processo"}
+    campos_valor = {"valor_bolsa", "aux_transporte", "retroativo"}
+    conn = get_conn()
+    try:
+        for item in registros:
+            contrato_id = int(item["id"])
+            existente = conn.execute(
+                "SELECT id,status FROM pagamentos WHERE contrato_id=? AND competencia=?",
+                (contrato_id, mes_ref),
+            ).fetchone()
+            if existente and existente["status"] == "FECHADO":
+                raise ValueError("A competência já está FECHADA. Somente o Gestor pode reabri-la.")
+            valores = {}
+            for campo in campos_valor:
+                form_field = f"registro_{contrato_id}__{campo}"
+                raw = request.form.get(form_field, "0" if campo == "retroativo" else "")
+                raw = (raw or "").strip()
+                try:
+                    value = float(raw.replace(",", ".")) if raw else 0.0
+                except ValueError:
+                    raise ValueError("Informe valores monetários válidos.")
+                if value < 0 or value != value or value == float("inf"):
+                    raise ValueError("Os valores devem ser finitos e não negativos.")
+                valores[campo] = value
+            for campo in campos_texto:
+                valores[campo] = request.form.get(f"registro_{contrato_id}__{campo}", "").strip() or None
+            if existente:
+                conn.execute("""
+                    UPDATE pagamentos SET valor_bolsa=?,valor_transporte=?,valor_retroativo=?,
+                        obs_retroativo=?,banco=?,agencia=?,conta=?,processo=?,status=?,criado_por=?,
+                        data_registro=CURRENT_TIMESTAMP
+                    WHERE id=? AND status='PREVIA'
+                """, (valores["valor_bolsa"], valores["aux_transporte"], valores["retroativo"],
+                      valores["obs_retroativo"], valores["banco"], valores["agencia"], valores["conta"],
+                      valores["processo"], status, session.get("display_name") or session.get("username"),
+                      existente["id"]))
+            else:
+                conn.execute("""
+                    INSERT INTO pagamentos
+                    (contrato_id,competencia,valor_bolsa,valor_transporte,valor_retroativo,
+                     obs_retroativo,banco,agencia,conta,processo,status,criado_por)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                """, (contrato_id, mes_ref, valores["valor_bolsa"], valores["aux_transporte"],
+                      valores["retroativo"], valores["obs_retroativo"], valores["banco"],
+                      valores["agencia"], valores["conta"], valores["processo"], status,
+                      session.get("display_name") or session.get("username")))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 @main_bp.route("/pagamento/estagios/salvar", methods=["POST"])
@@ -1257,77 +1364,104 @@ def salvar_dados_folha_estagios():
         abort(403)
     mes_ref = request.form.get("mes", "")
     try:
-        registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
-        elegiveis = {int(item["id"]) for item in registros}
-        campos_texto = {"banco", "agencia", "conta", "obs_retroativo", "processo"}
-        campos_valor = {"valor_bolsa", "aux_transporte", "retroativo"}
-        conn = get_conn()
-        try:
-            alterados = 0
-            for chave, valor in request.form.items():
-                if not chave.startswith("registro_") or "__" not in chave:
-                    continue
-                identificador, campo = chave[len("registro_"):].split("__", 1)
-                if not identificador.isdigit() or int(identificador) not in elegiveis:
-                    continue
-                if campo not in campos_texto | campos_valor:
-                    continue
-                if campo in campos_valor:
-                    bruto = (valor or "").strip()
-                    if bruto:
-                        try:
-                            convertido = float(bruto.replace(",", "."))
-                        except ValueError:
-                            raise ValueError("Informe valores monetários válidos.")
-                        if not (0 <= convertido < float("inf")):
-                            raise ValueError("Informe valores monetários finitos e não negativos.")
-                    else:
-                        convertido = None if campo == "aux_transporte" else 0
-                else:
-                    convertido = (valor or "").strip() or None
-                conn.execute(
-                    f"UPDATE contratos SET {campo}=? WHERE id=? AND modalidade='ESTAGIO'",
-                    (convertido, int(identificador)),
-                )
-                alterados += 1
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-        flash(f"Alterações salvas com sucesso. {alterados} campo(s) atualizado(s); a prévia foi recalculada.", "success")
+        _persistir_competencia_pagamento("ESTAGIO", mes_ref, "PREVIA")
+        flash("Prévia da competência salva. Os valores ficaram registrados sem alterar o cadastro-base do contrato.", "success")
     except ValueError as exc:
         flash(str(exc), "danger")
     except Exception:
-        flash("Não foi possível salvar os dados da folha. Nenhuma alteração parcial foi mantida.", "danger")
+        flash("Não foi possível salvar a prévia. Nenhuma alteração parcial foi mantida.", "danger")
     return redirect(url_for("main.pagamento_estagios", mes=mes_ref))
+
+
+@main_bp.route("/pagamento/bolsas/salvar", methods=["POST"])
+def salvar_dados_folha_bolsas():
+    if session.get("role") != "BOLSA":
+        abort(403)
+    mes_ref = request.form.get("mes", "")
+    try:
+        _persistir_competencia_pagamento("BOLSA", mes_ref, "PREVIA")
+        flash("Prévia da competência salva.", "success")
+    except ValueError as exc:
+        flash(str(exc), "danger")
+    except Exception:
+        flash("Não foi possível salvar a prévia.", "danger")
+    return redirect(url_for("main.pagamento_bolsas", mes=mes_ref))
+
+
+@main_bp.route("/pagamento/<modalidade>/fechar", methods=["POST"])
+def fechar_competencia_pagamento(modalidade):
+    esperado = {"estagios":"ESTAGIO", "bolsas":"BOLSA"}.get(modalidade)
+    if not esperado or session.get("role") != esperado:
+        abort(403)
+    mes_ref = request.form.get("mes", "")
+    try:
+        _persistir_competencia_pagamento(esperado, mes_ref, "FECHADO")
+        flash("Competência fechada e preservada no Histórico de Pagamentos. Ela ficará somente para consulta/exportação.", "success")
+    except ValueError as exc:
+        flash(str(exc), "danger")
+    except Exception:
+        flash("Não foi possível fechar a competência. Nenhuma alteração parcial foi mantida.", "danger")
+    endpoint = "main.pagamento_estagios" if esperado == "ESTAGIO" else "main.pagamento_bolsas"
+    return redirect(url_for(endpoint, mes=mes_ref))
+
+
+@main_bp.route("/pagamentos/<int:pagamento_id>/reabrir", methods=["POST"])
+def reabrir_pagamento(pagamento_id):
+    if session.get("role") != "GESTOR":
+        abort(403)
+    conn = get_conn()
+    try:
+        row = conn.execute("""
+            SELECT p.competencia,ct.modalidade FROM pagamentos p
+            JOIN contratos ct ON ct.id=p.contrato_id WHERE p.id=?
+        """, (pagamento_id,)).fetchone()
+        if not row:
+            abort(404)
+        conn.execute("UPDATE pagamentos SET status='PREVIA' WHERE id=? AND status='FECHADO'", (pagamento_id,))
+        conn.commit()
+        flash("Registro reaberto pelo Gestor. A competência poderá ser editada novamente.", "success")
+        endpoint = "main.pagamento_estagios" if row["modalidade"] == "ESTAGIO" else "main.pagamento_bolsas"
+        return redirect(url_for(endpoint, mes=row["competencia"]))
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _exportar_competencia_pagamento(modalidade, mes_ref):
+    registros, _, _, _ = _dados_folha_pagamentos(mes_ref, modalidade)
+    if not registros:
+        flash("Não há vínculos elegíveis para a competência selecionada.", "warning")
+        return None
+    if modalidade == "ESTAGIO":
+        path = gerar_planilha_pagamento_estagios(registros, mes_ref)
+        filename = f"folha_estagios_{mes_ref}.xlsx"
+    else:
+        path = gerar_planilha_pagamento_bolsas(registros, mes_ref)
+        filename = f"folha_bolsas_{mes_ref}.xlsx"
+    return send_file(path, as_attachment=True, download_name=filename,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @main_bp.route("/pagamento/estagios/exportar", methods=["POST"])
 def exportar_folha_estagios():
     if session.get("role") != "ESTAGIO":
         abort(403)
-    mes_ref = request.form.get("mes", "")
     if request.form.get("confirmar_conferencia") != "1":
-        flash("Confirme a conferência da prévia antes de gerar a planilha.", "warning")
-        return redirect(url_for("main.pagamento_estagios", mes=mes_ref))
-    try:
-        registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
-    except ValueError as exc:
-        flash(str(exc), "danger")
-        return redirect(url_for("main.pagamento_estagios"))
+        flash("Confirme a conferência antes de gerar a planilha.", "warning")
+        return redirect(url_for("main.pagamento_estagios", mes=request.form.get("mes", "")))
+    return _exportar_competencia_pagamento("ESTAGIO", request.form.get("mes", "")) or redirect(url_for("main.pagamento_estagios", mes=request.form.get("mes", "")))
 
-    if not registros:
-        flash("Não há vínculos elegíveis para a competência selecionada.", "warning")
-        return redirect(url_for("main.pagamento_estagios", mes=mes_ref))
 
-    path = gerar_planilha_pagamento_estagios(registros, mes_ref)
-    return send_file(
-        path, as_attachment=True,
-        download_name=f"folha_estagios_{mes_ref}.xlsx",
-        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+@main_bp.route("/pagamento/bolsas/exportar", methods=["POST"])
+def exportar_folha_bolsas():
+    if session.get("role") != "BOLSA":
+        abort(403)
+    if request.form.get("confirmar_conferencia") != "1":
+        flash("Confirme a conferência antes de gerar a planilha.", "warning")
+        return redirect(url_for("main.pagamento_bolsas", mes=request.form.get("mes", "")))
+    return _exportar_competencia_pagamento("BOLSA", request.form.get("mes", "")) or redirect(url_for("main.pagamento_bolsas", mes=request.form.get("mes", "")))
 
 
 @main_bp.route("/exportar/pagamento/<modalidade>")
@@ -1336,10 +1470,11 @@ def exportar_pagamento(modalidade):
         if session.get("role") != "ESTAGIO":
             abort(403)
         return redirect(url_for("main.pagamento_estagios"))
-    if session.get("role") != modalidade or modalidade != "BOLSA":
-        abort(403)
-    flash("A exportação PROMULTI ainda não foi implementada neste módulo.", "info")
-    return redirect(url_for("main.dashboard"))
+    if modalidade == "BOLSA":
+        if session.get("role") != "BOLSA":
+            abort(403)
+        return redirect(url_for("main.pagamento_bolsas"))
+    abort(403)
 
 @main_bp.route("/candidatos/<int:cid>/editar", methods=["GET", "POST"])
 def editar_candidato(cid):

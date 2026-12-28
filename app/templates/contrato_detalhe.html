@@ -59,6 +59,17 @@
       </div>
     </div>
 
+    <div class="card mb-3">
+      <div class="card-header">Histórico de Pagamentos</div>
+      <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead class="table-light"><tr><th>Mês/Ano</th><th>Bolsa</th><th>Transporte</th><th>Retroativo</th><th>Obs. Retroativo</th><th>Total</th><th>Status</th></tr></thead>
+        <tbody>{% for p in historico_pagamentos %}
+          <tr><td>{{ p.competencia }}</td><td>{{ p.valor_bolsa|brl }}</td><td>{{ p.valor_transporte|brl }}</td><td>{{ p.valor_retroativo|brl }}</td><td>{{ p.obs_retroativo or '—' }}</td><td>{{ ((p.valor_bolsa or 0)|float + (p.valor_transporte or 0)|float + (p.valor_retroativo or 0)|float)|brl }}</td><td><span class="badge {{ 'text-bg-success' if p.status == 'FECHADO' else 'text-bg-secondary' }}">{{ p.status }}</span>
+          {% if session.get('role') == 'GESTOR' and p.status == 'FECHADO' %}<form method="post" action="{{ url_for('main.reabrir_pagamento', pagamento_id=p.id) }}" class="d-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-warning">Reabrir</button></form>{% endif %}</td></tr>
+        {% else %}<tr><td colspan="7" class="text-center text-muted py-3">Nenhum pagamento registrado.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+
     <!-- Frequências -->
     <div class="card">
       <div class="card-header d-flex justify-content-between align-items-center">

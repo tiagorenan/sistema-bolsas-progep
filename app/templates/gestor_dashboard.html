@@ -18,5 +18,22 @@
 <div class="col-12 col-lg-7"><div class="card h-100"><div class="card-header"><i class="bi bi-pie-chart me-2 text-primary"></i>Ocupação por centro</div><div class="card-body p-0"><div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><th>Centro</th><th>Estágios</th><th>Bolsas</th></tr></thead><tbody>
 {% for item in ocupacao %}<tr><td class="fw-semibold">{{ item.centro or 'Centro não informado' }}</td><td>{{ item.estagios or 0 }} <span class="text-muted">/ {{ item.teto_e or '—' }}</span></td><td>{{ item.bolsas or 0 }} <span class="text-muted">/ {{ item.teto_b or '—' }}</span></td></tr>{% else %}<tr><td colspan="3" class="text-center text-muted py-4">Sem dados de ocupação disponíveis.</td></tr>{% endfor %}
 </tbody></table></div></div></div></div>
+
+<div class="card mt-4">
+  <div class="card-header"><i class="bi bi-unlock me-2"></i>Reabertura administrativa de pagamentos</div>
+  <div class="card-body">
+    <p class="small text-muted">O perfil Gestor pode reabrir uma competência fechada. A lista exibe somente identificador, competência e modalidade, sem dados pessoais ou bancários.</p>
+    <div class="table-responsive"><table class="table table-sm mb-0">
+      <thead><tr><th>ID do registro</th><th>Competência</th><th>Modalidade</th><th></th></tr></thead>
+      <tbody>{% for p in pagamentos_fechados %}<tr>
+        <td>{{ p.id }}</td><td>{{ p.competencia }}</td><td>{{ 'Estágios' if p.modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}</td>
+        <td><form method="post" action="{{ url_for('main.reabrir_pagamento', pagamento_id=p.id) }}" onsubmit="return confirm('Reabrir este registro da competência?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-sm btn-outline-warning">Reabrir</button>
+        </form></td>
+      </tr>{% else %}<tr><td colspan="4" class="text-center text-muted">Nenhuma competência fechada.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+</div>
 </div>
 {% endblock %}

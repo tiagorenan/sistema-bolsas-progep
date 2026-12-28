@@ -206,13 +206,14 @@ def create_app():
             return None
 
         if role == "GESTOR":
-            if request.endpoint not in {"main.dashboard", "main.regras_prazo", "main.excluir_registros"}:
+            if request.endpoint not in {"main.dashboard", "main.regras_prazo", "main.excluir_registros", "main.reabrir_pagamento"}:
                 abort(403)
             return None
 
         expected = role
         modality = request.view_args.get("modalidade") if request.view_args else None
         modality = modality or request.args.get("modalidade") or request.form.get("modalidade")
+        modality = {"estagios": "ESTAGIO", "bolsas": "BOLSA"}.get(modality, modality)
         if modality and modality != expected:
             abort(403)
 
