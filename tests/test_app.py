@@ -776,9 +776,9 @@ def test_fake_cpf_candidate_can_be_pre_forwarded_and_rejected_back_to_queue(tmp_
     encaminhamento = conn.execute(
         "SELECT id,status FROM encaminhamentos WHERE candidato_id=3"
     ).fetchone()
+    vacancy = conn.execute("SELECT status FROM vagas WHERE id=1").fetchone()
     conn.close()
     assert encaminhamento["status"] == "ENVIADO"
-    vacancy = conn.execute("SELECT status FROM vagas WHERE id=1").fetchone()
     assert vacancy["status"] == "EM_SELECAO"
 
     rejected = client.post(f"/encaminhamentos/{encaminhamento['id']}/status", data={
