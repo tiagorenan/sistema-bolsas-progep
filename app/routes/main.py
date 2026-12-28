@@ -1178,7 +1178,7 @@ def _dados_folha_estagios(mes_ref):
               AND ct.data_inicio <= ?
               AND COALESCE(ct.data_termino, ct.data_fim, '9999-12-31') >= ?
             ORDER BY u.centro, u.nome, cd.nome, ct.id
-        """, (fim_mes.isoformat(), inicio_mes.isoformat())).fetchall()
+        """, (fim_mes.isoformat(), inicio_mes.isoformat(), "Cancelado:%")).fetchall()
     finally:
         conn.close()
 
