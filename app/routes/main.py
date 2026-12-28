@@ -1174,7 +1174,7 @@ def _dados_folha_estagios(mes_ref):
             JOIN unidades u ON u.id=ct.unidade_id
             WHERE ct.modalidade='ESTAGIO'
               AND (ct.status='ATIVO' OR (ct.status='ENCERRADO' AND ct.data_termino IS NOT NULL))
-              AND COALESCE(ct.motivo_termino,'') NOT LIKE 'Cancelado:%'
+              AND COALESCE(ct.motivo_termino,'') NOT LIKE ?
               AND ct.data_inicio <= ?
               AND COALESCE(ct.data_termino, ct.data_fim, '9999-12-31') >= ?
             ORDER BY u.centro, u.nome, cd.nome, ct.id
