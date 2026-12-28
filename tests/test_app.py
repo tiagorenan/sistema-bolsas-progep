@@ -1811,3 +1811,23 @@ def test_payment_sheet_inline_edit_is_scoped_to_estagio_role_and_competence(tmp_
     row = conn.execute("SELECT banco FROM contratos WHERE id=2").fetchone()
     conn.close()
     assert row["banco"] is None
+
+
+def test_contract_list_edit_opens_full_contract_editor_for_both_roles(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    estagio = client.get("/contratos/1?editar=1")
+    assert estagio.status_code == 200
+    assert b"Editar dados do contrato" in estagio.data
+    assert b"getOrCreateInstance" in estagio.data
+    assert b'name="prazo_maximo_meses"' in estagio.data
+
+    with client.session_transaction() as sess:
+        sess["role"] = "BOLSA"
+    bolsa = client.get("/contratos/2?editar=1")
+    assert bolsa.status_code == 200
+    assert b"Editar dados do contrato" in bolsa.data
