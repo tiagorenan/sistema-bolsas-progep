@@ -21,7 +21,7 @@
             <option value="renovacao" {% if prazo_sel=='renovacao' %}selected{% endif %}>A renovar</option>
             <option value="prorrogado" {% if prazo_sel=='prorrogado' %}selected{% endif %}>Prorrogado</option>
           </select>
-          <input type="text" name="cpf" class="form-control form-control-sm" placeholder="Buscar por CPF..." value="{{ cpf_sel or '' }}" inputmode="numeric" aria-label="Buscar por CPF">
+          <input type="text" name="cpf" class="form-control form-control-sm" placeholder="Buscar por CPF..." value="{{ cpf_sel or '' }}" inputmode="numeric" maxlength="14" autocomplete="off" aria-label="Buscar por CPF">
         {% else %}
           <select name="status" class="form-select form-select-sm">
             <option value="">Todos</option>
@@ -57,7 +57,7 @@
       <tbody>
       {% for ct in lista %}
         <tr>
-          <td><strong>{{ ct.nome }}</strong><br><small class="text-muted">{{ ct.cpf }}</small></td>
+          <td><strong>{{ ct.nome }}</strong><br><small class="text-muted">{{ ct.cpf|cpf }}</small></td>
           <td>{{ ct.curso }}</td><td>{{ ct.unidade }}<br><small class="text-muted">{{ ct.centro }}</small></td>
           <td>{{ ct.data_inicio|fmt_date }}</td><td>{{ ct.data_limite_atual|fmt_date }}</td><td>{{ ct.data_limite_maximo|fmt_date }}</td>
           <td>
