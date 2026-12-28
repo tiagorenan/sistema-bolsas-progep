@@ -967,3 +967,177 @@ def test_second_alert_threshold_is_read_from_database(tmp_path, monkeypatch):
     assert prazos["Candidato Estágio"]["alerta_critico"] is False
     assert prazos["Alerta crítico"]["cor_prazo"] == "AMARELO"
     assert prazos["Alerta crítico"]["alerta_critico"] is True
+
+
+def test_estagio_list_is_renamed_and_quick_edit_cancels_and_releases_capacity(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("INSERT INTO vagas (unidade_id,modalidade,status,descricao) VALUES (1,'ESTAGIO','OCUPADA','Vaga ocupada')")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    page = client.get("/contratos")
+    assert page.status_code == 200
+    assert "Estagiários".encode() in page.data
+    assert b"Editar" in page.data
+    response = client.post("/contratos/1/editar-estagiario", data={
+        "data_inicio":"2026-03-01", "status_vinculo":"CANCELADO",
+        "data_termino":"2026-11-15", "motivo_termino":"Solicitação da pessoa estagiária",
+        "unidade_id":"1", "curso":"Ciência da Computação",
+        "valor_bolsa":"1100", "aux_transporte":"200",
+    })
+    assert response.status_code == 302
+    assert response.location.endswith("/contratos/encerrados")
+    conn = models.get_conn()
+    contract = conn.execute("SELECT status,data_termino,motivo_termino,valor_bolsa,aux_transporte FROM contratos WHERE id=1").fetchone()
+    candidate = conn.execute("SELECT curso FROM candidatos WHERE id=1").fetchone()
+    vacancy = conn.execute("SELECT status FROM vagas WHERE unidade_id=1").fetchone()
+    conn.close()
+    assert contract["status"] == "ENCERRADO"
+    assert contract["data_termino"] == "2026-11-15"
+    assert contract["motivo_termino"].startswith("Cancelado:")
+    assert contract["valor_bolsa"] == 1100
+    assert contract["aux_transporte"] == 200
+    assert candidate["curso"] == "Ciência da Computação"
+    assert vacancy["status"] == "ABERTA"
+    assert models.vagas_disponiveis(1, "ESTAGIO") == 5
+    assert b"Candidato Est" in client.get("/contratos/encerrados").data
+
+
+def test_quick_edit_prorogated_status_recalculates_using_configured_rules(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute("""UPDATE regras_prazo SET vigencia_inicial_meses=6,
+        prorrogacao_meses=3, limite_maximo_meses=12 WHERE modalidade='ESTAGIO'""")
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    response = client.post("/contratos/1/editar-estagiario", data={
+        "data_inicio":"2026-08-15", "status_vinculo":"PRORROGADO",
+        "unidade_id":"1", "curso":"Computação", "valor_bolsa":"900", "aux_transporte":"100",
+    })
+    assert response.status_code == 302
+    conn = models.get_conn()
+    contract = conn.execute("SELECT data_inicio,data_fim,renovacao,status FROM contratos WHERE id=1").fetchone()
+    conn.close()
+    assert contract["data_inicio"] == "2026-08-15"
+    assert contract["data_fim"] == "2027-05-15"
+    assert contract["renovacao"] == "SIM"
+    assert contract["status"] == "ATIVO"
+    prazo = {x["id"]:x for x in models.calcular_prazos("ESTAGIO")}[1]
+    assert prazo["data_limite_inicial"] == "2027-02-15"
+    assert prazo["data_limite_maximo"] == "2027-08-15"
+    assert prazo["cor_prazo"] == "AZUL"
+
+
+def test_import_legacy_active_estagio_xlsx_with_header_after_institutional_rows(tmp_path, monkeypatch):
+    from datetime import datetime
+    from io import BytesIO
+    from openpyxl import Workbook
+
+    app = build_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Plan1"
+    for row in range(1, 7):
+        sheet.cell(row=row, column=1, value=f"Informação institucional {row}")
+    headers = ["Índice", "Nome", "Centro", "Unidade", "CPF", "Início", "Bolsa",
+               "Auxílio transporte", "Banco", "Agência", "Conta Corrente",
+               "Retroativo", "Observação retroativo", "Processo", "Curso"]
+    sheet.append(headers)
+    sheet.append(["", "Estagiária Histórica", "CCEN", "Departamento Antigo", "00123456789",
+                  datetime(2025, 1, 15), 1200, 180, "001", "1234", "123456-7",
+                  50, "Acerto", "PROC-ANTIGO", "Matemática"])
+    stream = BytesIO()
+    workbook.save(stream)
+    stream.seek(0)
+    response = client.post("/contratos/importar", data={
+        "destino":"ATIVO", "arquivo":(stream, "controle_antigo.xlsx"),
+    }, content_type="multipart/form-data", follow_redirects=True)
+    assert response.status_code == 200
+    assert "1 contrato(s) incluído(s)".encode() in response.data
+    conn = models.get_conn()
+    row = conn.execute("""SELECT ct.data_inicio,ct.data_fim,ct.valor_bolsa,ct.aux_transporte,
+        ct.banco,ct.agencia,ct.conta,ct.retroativo,ct.obs_retroativo,ct.processo,
+        cd.nome,cd.cpf,cd.curso,u.centro,u.nome AS unidade
+        FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+        JOIN unidades u ON u.id=ct.unidade_id WHERE cd.cpf='00123456789'""").fetchone()
+    conn.close()
+    assert row["data_inicio"] == "2025-01-15"
+    assert row["data_fim"] == "2026-01-15"
+    assert row["valor_bolsa"] == 1200
+    assert row["aux_transporte"] == 180
+    assert row["banco"] == "001"
+    assert row["agencia"] == "1234"
+    assert row["conta"] == "123456-7"
+    assert row["retroativo"] == 50
+    assert row["obs_retroativo"] == "Acerto"
+    assert row["processo"] == "PROC-ANTIGO"
+    assert row["nome"] == "Estagiária Histórica"
+    assert row["curso"] == "Matemática"
+    assert row["centro"] == "CCEN"
+    assert row["unidade"] == "Departamento Antigo"
+
+
+def test_import_legacy_ended_estagio_xlsx_requires_and_stores_termination_date(tmp_path, monkeypatch):
+    from datetime import datetime
+    from io import BytesIO
+    from openpyxl import Workbook
+
+    build_app(tmp_path, monkeypatch)
+    client = app_module.create_app().test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Nome", "CPF", "Curso", "Centro", "Unidade", "Data de início", "Data de término", "Motivo do término"])
+    sheet.append(["Ex-estagiário", "98765432100", "Direito", "CCJ", "Setor Jurídico",
+                  datetime(2024, 2, 1), datetime(2025, 1, 31), "Conclusão do estágio"])
+    stream = BytesIO()
+    workbook.save(stream)
+    stream.seek(0)
+    response = client.post("/contratos/importar", data={
+        "destino":"ENCERRADO", "arquivo":(stream, "historico.xlsx"),
+    }, content_type="multipart/form-data", follow_redirects=True)
+    assert response.status_code == 200
+    assert "1 contrato(s) incluído(s)".encode() in response.data
+    conn = models.get_conn()
+    row = conn.execute("""SELECT ct.status,ct.data_inicio,ct.data_termino,ct.motivo_termino,
+        cd.cpf FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+        WHERE cd.cpf='98765432100'""").fetchone()
+    conn.close()
+    assert row["status"] == "ENCERRADO"
+    assert row["data_inicio"] == "2024-02-01"
+    assert row["data_termino"] == "2025-01-31"
+    assert row["motivo_termino"] == "Conclusão do estágio"
+
+
+def test_unit_edit_updates_center_department_and_contact_fields(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
+    seed_records()
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+    response = client.post("/unidades/1/editar-dados", data={
+        "centro":"CTG", "nome":"Novo Departamento", "responsavel_nome":"Maria Responsável",
+        "responsavel_email":"maria@example.com",
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    conn = models.get_conn()
+    unit = conn.execute("SELECT centro,nome,responsavel_nome,responsavel_email FROM unidades WHERE id=1").fetchone()
+    conn.close()
+    assert unit["centro"] == "CTG"
+    assert unit["nome"] == "Novo Departamento"
+    assert unit["responsavel_nome"] == "Maria Responsável"
+    assert unit["responsavel_email"] == "maria@example.com"
