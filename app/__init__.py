@@ -213,6 +213,7 @@ def create_app():
         expected = role
         modality = request.view_args.get("modalidade") if request.view_args else None
         modality = modality or request.args.get("modalidade") or request.form.get("modalidade")
+        modality = {"estagios": "ESTAGIO", "bolsas": "BOLSA"}.get(modality, modality)
         if modality and modality != expected:
             abort(403)
 
