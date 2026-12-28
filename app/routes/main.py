@@ -397,14 +397,14 @@ def importar_contratos_legados():
                 motivo = mapped.get("motivo") or ("Histórico importado" if destino == "ENCERRADO" else None)
                 conn.execute("""
                     INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,data_fim,data_termino,
-                        motivo_termino,status,valor_bolsa,aux_transporte,banco,agencia,conta,retroativo,processo,renovacao)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        motivo_termino,status,valor_bolsa,aux_transporte,banco,agencia,conta,retroativo,obs_retroativo,processo,renovacao)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (candidato_id, unidade["id"], modalidade, inicio.isoformat(), fim.isoformat(),
                       fim_real.isoformat() if destino == "ENCERRADO" else None, motivo, status_db,
                       parse_money(mapped.get("valor_bolsa")), parse_money(mapped.get("aux_transporte")),
                       mapped.get("banco") or None, mapped.get("agencia") or None, mapped.get("conta") or None,
-                      parse_money(mapped.get("retroativo")), mapped.get("processo") or None,
-                      "SIM" if prorrogado else "NAO"))
+                      parse_money(mapped.get("retroativo")), mapped.get("obs_retroativo") or None,
+                      mapped.get("processo") or None, "SIM" if prorrogado else "NAO"))
                 inseridos += 1
             conn.commit()
         except Exception:
