@@ -1621,7 +1621,7 @@ def encaminhar_candidatos():
         conn.rollback()
         flash("Erro ao pré-encaminhar. Confira os campos obrigatórios; nenhum dado foi salvo.", "danger")
     finally: conn.close()
-    return redirect(url_for("main.candidatos"))
+    return redirect(url_for("main.candidatos", vaga_id=vaga_id))
 
 
 @main_bp.route("/encaminhamentos")
