@@ -2,10 +2,10 @@
 {% block title %}Envios e retornos – SUGEB{% endblock %}
 {% block page_title %}Envios e retornos{% endblock %}
 {% block content %}
-<div class="page-intro"><h2>Departamentos com candidatos pendentes</h2><p>Os departamentos sem pré-encaminhamentos pendentes ficam ocultos. Prepare o e-mail, acompanhe a resposta e registre a decisão.</p></div>
+<div class="page-intro"><h2>Departamentos e processos seletivos</h2><p>Acompanhe pré-encaminhamentos, candidatos aguardando resposta e vagas abertas.</p></div><div class="card mb-3"><div class="card-body d-flex flex-wrap gap-2 align-items-center"><span class="small text-muted">Filtro ativo: {{ status_filtro }}</span>{% if unidade_filtro or status_filtro != "PENDENTES" %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.encaminhamentos') }}">Limpar filtros</a>{% endif %}</div></div>
 <div class="row g-3 mb-4">
 {% for d in departamentos %}<div class="col-12 col-xl-6"><div class="card h-100">
-<div class="card-header d-flex justify-content-between align-items-center"><div><strong>{{ d.centro }} — {{ d.nome }}</strong><div class="small text-muted">{{ d.responsavel_nome or 'Responsável não informado' }}{% if d.responsavel_email %} · {{ d.responsavel_email }}{% endif %}</div></div><span class="badge text-bg-primary">{{ d.pendentes }} pendente(s)</span></div>
+<div class="card-header d-flex justify-content-between align-items-center"><div><strong>{{ d.centro }} — {{ d.nome }}</strong><div class="small text-muted">{{ d.responsavel_nome or 'Responsável não informado' }}{% if d.responsavel_email %} · {{ d.responsavel_email }}{% endif %}</div></div><div class="text-end"><span class="badge text-bg-primary">{{ d.pendentes }} pendente(s)</span><div class="small text-muted">{{ d.vagas_abertas }} vaga(s) aberta(s)</div></div></div>
 <div class="card-body">
   <div class="d-flex flex-wrap gap-2 mb-3">
     <button type="button" class="btn btn-sm btn-ufpe" onclick="copiarMensagem('email-{{ d.id }}',this)"><i class="bi bi-clipboard me-1"></i>Copiar texto do e-mail</button>
@@ -49,7 +49,7 @@ Setor responsável — PROGEP / UFPE</textarea>
     </div>
   </div>{% endfor %}
 </div></div></div>{% else %}
-<div class="col-12"><div class="card"><div class="card-body text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>Nenhum departamento possui candidatos pré-encaminhados pendentes.</div></div></div>
+<div class="col-12"><div class="card"><div class="card-body text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>Nenhum processo ou vaga corresponde ao filtro selecionado.</div></div></div>
 {% endfor %}
 </div>
 <div class="card"><div class="card-header">Histórico de envios e retornos</div><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Data</th><th>Candidato</th><th>Curso</th><th>Departamento</th><th>Status</th></tr></thead><tbody>
