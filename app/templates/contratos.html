@@ -12,15 +12,24 @@
           {% elif session.get('role') == 'BOLSA' %}<span class="btn btn-sm btn-ufpe">PROMULTI</span>{% endif %}
         </div>
       </div>
-      <form method="get" class="col-md-6 d-flex gap-2">
+      <form method="get" class="col-md-6 d-flex flex-wrap gap-2">
         <input type="hidden" name="modalidade" value="{{ modalidade }}">
-        {% if prazo_sel %}<input type="hidden" name="prazo" value="{{ prazo_sel }}">{% endif %}
-        <select name="status" class="form-select form-select-sm">
-          <option value="">Todos</option>
-          <option value="ATIVO" {% if status_sel=='ATIVO' %}selected{% endif %}>Ativos</option>
-          <option value="ENCERRADO" {% if status_sel=='ENCERRADO' %}selected{% endif %}>Encerrados</option>
-        </select>
-        <input type="text" name="nome" class="form-control form-control-sm" placeholder="Nome..." value="{{ nome_sel }}">
+        {% if modalidade == 'ESTAGIO' %}
+          <select name="prazo" class="form-select form-select-sm" aria-label="Filtrar por situação do prazo">
+            <option value="todos" {% if prazo_sel in ('', 'todos') %}selected{% endif %}>Todos ativos</option>
+            <option value="regular" {% if prazo_sel=='regular' %}selected{% endif %}>Regular</option>
+            <option value="renovacao" {% if prazo_sel=='renovacao' %}selected{% endif %}>A renovar</option>
+            <option value="prorrogado" {% if prazo_sel=='prorrogado' %}selected{% endif %}>Prorrogado</option>
+          </select>
+          <input type="text" name="cpf" class="form-control form-control-sm" placeholder="Buscar por CPF..." value="{{ cpf_sel or '' }}" inputmode="numeric" aria-label="Buscar por CPF">
+        {% else %}
+          <select name="status" class="form-select form-select-sm">
+            <option value="">Todos</option>
+            <option value="ATIVO" {% if status_sel=='ATIVO' %}selected{% endif %}>Ativos</option>
+            <option value="ENCERRADO" {% if status_sel=='ENCERRADO' %}selected{% endif %}>Encerrados</option>
+          </select>
+          <input type="text" name="nome" class="form-control form-control-sm" placeholder="Nome..." value="{{ nome_sel }}">
+        {% endif %}
         <button class="btn btn-sm btn-ufpe">Filtrar</button>
       </form>
       <div class="col-md-3 text-end">
@@ -40,7 +49,7 @@
 <div class="card">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span>{{ lista|length }} vínculo(s)</span>
-    {% if prazo_sel %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.contratos', status=status_sel) }}">Remover filtro de prazo</a>{% endif %}
+    {% if prazo_sel and prazo_sel != 'todos' %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.contratos', modalidade=modalidade) }}">Remover filtro</a>{% endif %}
   </div>
   <div class="table-responsive">
     <table class="table table-hover mb-0">

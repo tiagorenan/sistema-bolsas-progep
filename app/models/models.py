@@ -276,6 +276,12 @@ def init_db():
         observacao TEXT,
         observacao_resposta TEXT
     )""")
+    if os.environ.get("DATABASE_URL"):
+        c.execute("ALTER TABLE public.encaminhamentos ADD COLUMN IF NOT EXISTS data_aguardando_resposta TEXT")
+    else:
+        encaminhamento_columns = {row[1] for row in c.execute("PRAGMA table_info(encaminhamentos)").fetchall()}
+        if "data_aguardando_resposta" not in encaminhamento_columns:
+            c.execute("ALTER TABLE encaminhamentos ADD COLUMN data_aguardando_resposta TEXT")
     c.execute("CREATE INDEX IF NOT EXISTS idx_encaminhamentos_fila ON encaminhamentos(modalidade,status,candidato_id)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_encaminhamentos_unidade ON encaminhamentos(modalidade,unidade_id,status)")
 
@@ -449,18 +455,20 @@ def calcular_alertas():
     ]
 
 def cpf_ativo_em_outro_setor(cpf: str, modalidade: str, unidade_id: int | None = None) -> bool:
+    """Bloqueia somente se já existir vínculo ATIVO; contratos encerrados não impedem recontratação."""
+    cpf_normalizado = re.sub(r"\D", "", cpf or "")
     conn = get_conn()
-    c = conn.cursor()
-    q = """
-        SELECT ct.id FROM contratos ct
-        JOIN candidatos cd ON cd.id = ct.candidato_id
-        WHERE cd.cpf = ? AND ct.modalidade = ? AND ct.status = 'ATIVO'
-    """
-    params = [cpf, modalidade]
-    # A regra institucional impede qualquer segundo contrato ativo do mesmo CPF na modalidade, inclusive na mesma unidade.
-    result = c.execute(q, params).fetchone()
-    conn.close()
-    return result is not None
+    try:
+        q = """
+            SELECT ct.id FROM contratos ct
+            JOIN candidatos cd ON cd.id = ct.candidato_id
+            WHERE REPLACE(REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/',''),' ','') = ?
+              AND ct.modalidade = ? AND ct.status = 'ATIVO'
+            LIMIT 1
+        """
+        return conn.execute(q, (cpf_normalizado, modalidade)).fetchone() is not None
+    finally:
+        conn.close()
 
 
 def vagas_disponiveis(unidade_id: int, modalidade: str) -> int:

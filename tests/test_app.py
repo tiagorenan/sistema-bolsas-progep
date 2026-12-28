@@ -1148,3 +1148,192 @@ def test_unit_edit_updates_center_department_and_contact_fields(tmp_path, monkey
     assert unit["nome"] == "Novo Departamento"
     assert unit["responsavel_nome"] == "Maria Responsável"
     assert unit["responsavel_email"] == "maria@example.com"
+
+
+def test_estagiarios_list_uses_cpf_and_deadline_filters_for_all_active_links(tmp_path, monkeypatch):
+    from datetime import date, timedelta
+
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    inicio_amarelo = models._adicionar_meses(date.today() + timedelta(days=20), -12)
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Vínculo em renovação','444.444.444-44','Computação','ESTAGIO','2026-01-01')"""
+    )
+    conn.execute(
+        """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,status)
+           VALUES (3,1,'ESTAGIO',?,'ATIVO')""",
+        (inicio_amarelo.isoformat(),),
+    )
+    conn.execute(
+        """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,status)
+           VALUES (2,1,'ESTAGIO','2025-01-01','ENCERRADO')"""
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    all_active = client.get("/contratos?modalidade=ESTAGIO&status=ENCERRADO")
+    assert "Vínculo em renovação".encode() in all_active.data
+    assert b"Amarelo" in all_active.data
+    assert b"Nome..." not in all_active.data
+    assert b"Todos ativos" in all_active.data
+    assert b"Encerrados" not in all_active.data
+
+    by_cpf = client.get("/contratos?modalidade=ESTAGIO&cpf=444.444.444-44")
+    assert "Vínculo em renova".encode() in by_cpf.data
+    assert "Candidato Estágio".encode() not in by_cpf.data
+
+    by_deadline = client.get("/contratos?modalidade=ESTAGIO&prazo=renovacao")
+    assert "Vínculo em renovação".encode() in by_deadline.data
+    assert "Candidato Estágio".encode() not in by_deadline.data
+
+
+def test_rehire_is_allowed_after_only_ended_contracts_but_active_duplicate_is_blocked(tmp_path, monkeypatch):
+    from datetime import date
+
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Pessoa Recontratada','333.333.333-33','Computação','ESTAGIO','2024-01-01')"""
+    )
+    conn.execute(
+        """INSERT INTO contratos
+           (candidato_id,unidade_id,modalidade,data_inicio,data_termino,status,motivo_termino)
+           VALUES (3,1,'ESTAGIO','2024-01-01','2024-12-31','ENCERRADO','Fim de vínculo anterior')"""
+    )
+    conn.execute("UPDATE unidades SET teto_estagios=5 WHERE id=1")
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    first = client.post("/contratos/novo", data={
+        "cpf_busca": "333.333.333-33",
+        "unidade_id": "1",
+        "data_inicio": date.today().isoformat(),
+        "valor_bolsa": "1000",
+        "aux_transporte": "200",
+    }, follow_redirects=True)
+    assert first.status_code == 200
+    conn = models.get_conn()
+    active_count = conn.execute(
+        """SELECT COUNT(*) FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+           WHERE REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/','')='33333333333'
+             AND ct.modalidade='ESTAGIO' AND ct.status='ATIVO'"""
+    ).fetchone()[0]
+    conn.close()
+    assert active_count == 1
+
+    second = client.post("/contratos/novo", data={
+        "cpf_busca": "33333333333",
+        "unidade_id": "1",
+        "data_inicio": date.today().isoformat(),
+        "valor_bolsa": "1000",
+        "aux_transporte": "200",
+    }, follow_redirects=True)
+    assert second.status_code == 200
+    assert b"Este CPF j" in second.data
+    conn = models.get_conn()
+    active_count = conn.execute(
+        """SELECT COUNT(*) FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+           WHERE REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/','')='33333333333'
+             AND ct.modalidade='ESTAGIO' AND ct.status='ATIVO'"""
+    ).fetchone()[0]
+    conn.close()
+    assert active_count == 1
+
+
+def test_mark_forwarding_as_awaiting_response_records_date(tmp_path, monkeypatch):
+    from datetime import date
+
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Candidato Aguardando','55555555555','Computação','ESTAGIO','2026-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO encaminhamentos
+           (candidato_id,unidade_id,modalidade,status,data_envio)
+           VALUES (3,1,'ESTAGIO','ENVIADO',?)""",
+        (date.today().isoformat(),),
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    response = client.post("/encaminhamentos/1/aguardando")
+    assert response.status_code == 302
+
+    conn = models.get_conn()
+    row = conn.execute(
+        "SELECT status,data_aguardando_resposta,data_resposta FROM encaminhamentos WHERE id=1"
+    ).fetchone()
+    conn.close()
+    assert row["status"] == "EM_ANALISE"
+    assert row["data_aguardando_resposta"] == date.today().isoformat()
+    assert row["data_resposta"] is None
+
+    page = client.get("/encaminhamentos")
+    assert "Aguardando resposta".encode() in page.data
+    assert date.today().strftime("%d/%m/%Y").encode() in page.data
+
+
+def test_estagio_sidebar_does_not_show_duplicate_active_contracts_link(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    page = client.get("/contratos")
+    assert page.status_code == 200
+    assert "Estagiários".encode() in page.data
+    assert "Estagiários ativos".encode() not in page.data
+
+
+def test_department_approval_cannot_create_second_active_contract_for_same_cpf(tmp_path, monkeypatch):
+    from datetime import date
+
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Mesmo CPF outro curso','111.111.111-11','Engenharia','ESTAGIO','2026-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO encaminhamentos
+           (candidato_id,unidade_id,modalidade,status,data_envio)
+           VALUES (3,1,'ESTAGIO','EM_ANALISE',?)""",
+        (date.today().isoformat(),),
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    response = client.post("/encaminhamentos/1/status", data={
+        "status": "APROVADO", "data_inicio": date.today().isoformat(),
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert "Este CPF já possui um vínculo ativo".encode() in response.data
+    conn = models.get_conn()
+    count = conn.execute(
+        """SELECT COUNT(*) FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+           WHERE REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/','')='11111111111'
+             AND ct.modalidade='ESTAGIO' AND ct.status='ATIVO'"""
+    ).fetchone()[0]
+    conn.close()
+    assert count == 1
