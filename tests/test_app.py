@@ -1178,18 +1178,18 @@ def test_estagiarios_list_uses_cpf_and_deadline_filters_for_all_active_links(tmp
         sess["role"] = "ESTAGIO"
 
     all_active = client.get("/contratos?modalidade=ESTAGIO&status=ENCERRADO")
-    assert b"Vínculo em renovação" in all_active.data
+    assert "Vínculo em renovação".encode() in all_active.data
     assert b"Amarelo" in all_active.data
     assert b"Nome..." not in all_active.data
     assert b"Todos ativos" in all_active.data
     assert b"Encerrados" not in all_active.data
 
     by_cpf = client.get("/contratos?modalidade=ESTAGIO&cpf=444.444.444-44")
-    assert b"Vínculo em renova" in by_cpf.data
+    assert "Vínculo em renova".encode() in by_cpf.data
     assert b"Candidato Estágio" not in by_cpf.data
 
     by_deadline = client.get("/contratos?modalidade=ESTAGIO&prazo=renovacao")
-    assert b"Vínculo em renovação" in by_deadline.data
+    assert "Vínculo em renovação".encode() in by_deadline.data
     assert b"Candidato Estágio" not in by_deadline.data
 
 
