@@ -1840,10 +1840,12 @@ def contratos_encerrados():
 @main_bp.route("/registros/excluir", methods=["POST"])
 def excluir_registros():
     role = session.get("role")
-    if role not in ("ESTAGIO", "BOLSA"):
+    if role not in ("ESTAGIO", "BOLSA", "GESTOR"):
         abort(403)
 
-    modalidade = role
+    modalidade = request.form.get("modalidade", "").upper() if role == "GESTOR" else role
+    if modalidade not in ("ESTAGIO", "BOLSA"):
+        abort(400)
     tipo = request.form.get("tipo", "")
     destinos = {
         "pessoa": url_for("main.consulta_geral"),
