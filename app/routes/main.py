@@ -385,6 +385,15 @@ def importar_contratos_legados():
                 if exists:
                     duplicados += 1
                     continue
+                if destino == "ATIVO":
+                    cpf_ativo = conn.execute("""SELECT ct.id FROM contratos ct
+                        JOIN candidatos cd ON cd.id=ct.candidato_id
+                        WHERE REPLACE(REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/',''),' ','')=?
+                          AND ct.modalidade=? AND ct.status='ATIVO' LIMIT 1""",
+                        (cpf, modalidade)).fetchone()
+                    if cpf_ativo:
+                        duplicados += 1
+                        continue
                 limite_inicial = _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
                 limite_maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
                 fim_planilha = parse_date(mapped.get("data_fim"))
@@ -1573,8 +1582,13 @@ def atualizar_encaminhamento(eid):
             if not inicio: raise ValueError("Informe a data de início para criar o vínculo ativo.")
             try: datetime.strptime(inicio,"%Y-%m-%d")
             except ValueError: raise ValueError("A data de início informada é inválida.")
-            existente=conn.execute("SELECT id FROM contratos WHERE candidato_id=? AND modalidade=? AND status='ATIVO'",
-                                   (row["candidato_id"],modalidade)).fetchone()
+            pessoa=conn.execute("SELECT cpf FROM candidatos WHERE id=?",(row["candidato_id"],)).fetchone()
+            cpf_normalizado=re.sub(r"\\D","",pessoa["cpf"] if pessoa else "")
+            existente=conn.execute("""SELECT ct.id FROM contratos ct
+                JOIN candidatos cd ON cd.id=ct.candidato_id
+                WHERE REPLACE(REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/',''),' ','')=?
+                  AND ct.modalidade=? AND ct.status='ATIVO' LIMIT 1""",
+                (cpf_normalizado,modalidade)).fetchone()
             if not existente:
                 conn.execute("""INSERT INTO contratos
                     (candidato_id,unidade_id,modalidade,data_inicio,data_fim,valor_bolsa,aux_transporte,status)
