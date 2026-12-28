@@ -4,88 +4,68 @@
 {% block content %}
 <div class="page-intro">
   <h2>Fechamento mensal da folha</h2>
-  <p>Selecione a competência, confira os vínculos considerados e revise as pendências antes de exportar o Excel.</p>
+  <p>Edite os dados de pagamento diretamente na tabela, salve e confira a prévia atualizada antes de exportar.</p>
 </div>
-
-<div class="card mb-3">
-  <div class="card-body">
-    <form method="get" action="{{ url_for('main.pagamento_estagios') }}" class="row g-3 align-items-end">
-      <div class="col-12 col-md-4">
-        <label for="mes" class="form-label fw-semibold">Competência da folha</label>
-        <input id="mes" name="mes" type="month" class="form-control" value="{{ mes_ref }}" required>
-      </div>
-      <div class="col-12 col-md-3">
-        <button class="btn btn-ufpe w-100"><i class="bi bi-search me-1"></i>Consultar competência</button>
-      </div>
-      <div class="col-12 col-md-5 text-md-end">
-        <small class="text-muted">Período considerado: {{ inicio_mes|fmt_date }} a {{ fim_mes|fmt_date }}</small>
-      </div>
-    </form>
-  </div>
-</div>
-
+<div class="card mb-3"><div class="card-body">
+  <form method="get" action="{{ url_for('main.pagamento_estagios') }}" class="row g-3 align-items-end">
+    <div class="col-12 col-md-4"><label for="mes" class="form-label fw-semibold">Competência da folha</label><input id="mes" name="mes" type="month" class="form-control" value="{{ mes_ref }}" required></div>
+    <div class="col-12 col-md-3"><button class="btn btn-ufpe w-100"><i class="bi bi-search me-1"></i>Consultar competência</button></div>
+    <div class="col-12 col-md-5 text-md-end"><small class="text-muted">Período considerado: {{ inicio_mes|fmt_date }} a {{ fim_mes|fmt_date }}</small></div>
+  </form>
+</div></div>
 <div class="row g-3 mb-3">
   <div class="col-6 col-xl-3"><div class="stat-card p-3 h-100"><div class="stat-label">Vínculos na competência</div><div class="stat-value">{{ registros|length }}</div></div></div>
   <div class="col-6 col-xl-3"><div class="stat-card p-3 h-100"><div class="stat-label">Soma das bolsas cadastradas</div><div class="stat-value fs-4">{{ total_bolsa|brl }}</div></div></div>
   <div class="col-6 col-xl-3"><div class="stat-card p-3 h-100"><div class="stat-label">Soma dos auxílios cadastrados</div><div class="stat-value fs-4">{{ total_transporte|brl }}</div></div></div>
   <div class="col-6 col-xl-3"><div class="stat-card orange p-3 h-100"><div class="stat-label">Registros com pendências</div><div class="stat-value">{{ pendentes }}</div></div></div>
 </div>
-
-<div class="alert alert-info">
-  <i class="bi bi-info-circle me-1"></i>
+<div class="alert alert-info"><i class="bi bi-info-circle me-1"></i>
   A prévia considera vínculos cuja vigência alcança pelo menos um dia da competência. Contratos cancelados são excluídos. Os valores exibidos são os valores mensais cadastrados, não um cálculo de liquidação. Vigências parciais exigem conferência de proporcionalidade; retroativos não têm competência própria no cadastro e precisam ser validados para evitar repetição. O SUGEB prepara a planilha, mas não realiza transferência bancária nem liquidação financeira.
 </div>
-
 <div class="card mb-3">
   <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-    <span>Prévia da folha · {{ registros|length }} registro(s)</span>
-    <span class="small text-muted">Soma de retroativos cadastrados (não vinculados automaticamente à competência): <strong>{{ total_retroativo|brl }}</strong></span>
+    <span>Prévia editável da folha · {{ registros|length }} registro(s)</span>
+    <span class="small text-muted">Retroativos cadastrados: <strong>{{ total_retroativo|brl }}</strong></span>
   </div>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle">
-      <thead class="table-light">
-        <tr><th>Estagiário</th><th>Centro / Unidade</th><th>Início</th><th>Bolsa</th><th>Transporte</th><th>Banco / Agência / Conta</th><th>Conferência</th></tr>
-      </thead>
-      <tbody>
-      {% for item in registros %}
-        <tr>
-          <td><strong>{{ item.nome }}</strong><div class="small text-muted">{{ item.cpf|cpf }}</div></td>
-          <td>{{ item.centro }}<div class="small text-muted">{{ item.unidade }}</div></td>
-          <td>{{ item.data_inicio|fmt_date }}</td>
-          <td>{{ item.valor_bolsa|brl }}</td>
-          <td>{{ item.aux_transporte|brl if item.aux_transporte is not none else 'Não informado' }}</td>
-          <td><div>{{ item.banco or 'Banco pendente' }}</div><div class="small text-muted">{{ item.agencia or 'Agência pendente' }} · {{ item.conta or 'Conta pendente' }}</div></td>
-          <td>
-            {% if item.pendencias %}
-              <span class="badge text-bg-warning">{{ item.pendencias|length }} pendência(s)</span>
-              <div class="small text-muted mt-1">{{ item.pendencias|join('; ') }}</div>
-            {% else %}
-              <span class="badge text-bg-success">Dados básicos conferidos</span>
-            {% endif %}
-          </td>
-        </tr>
-      {% else %}
-        <tr><td colspan="7" class="text-center text-muted py-4">Nenhum vínculo elegível encontrado nesta competência.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <form method="post" action="{{ url_for('main.salvar_dados_folha_estagios') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="mes" value="{{ mes_ref }}">
+    <div class="table-responsive" style="overflow-x:auto;width:100%;-webkit-overflow-scrolling:touch">
+      <table class="table table-hover table-sm align-middle mb-0" style="min-width:1900px">
+        <thead class="table-light"><tr>
+          <th style="min-width:250px">Nome</th><th>CPF</th><th>Centro</th><th>Unidade</th><th>Início</th>
+          <th>Bolsa (R$)</th><th>Aux. Transporte (R$)</th><th>Banco</th><th>Agência</th><th>Conta Corrente</th>
+          <th>Retroativo (R$)</th><th style="min-width:220px">Obs. Retroativos</th><th style="min-width:210px">Processo</th><th style="min-width:220px">Conferência</th>
+        </tr></thead>
+        <tbody>
+        {% for item in registros %}
+          <tr>
+            <td style="min-width:250px"><strong>{{ item.nome }}</strong><div class="small text-muted">{{ item.cpf|cpf }}</div></td>
+            <td class="text-nowrap">{{ item.cpf|cpf }}</td><td>{{ item.centro }}</td><td>{{ item.unidade }}</td><td class="text-nowrap">{{ item.data_inicio|fmt_date }}</td>
+            <td><input class="form-control form-control-sm" style="min-width:115px" type="number" min="0" step="0.01" name="registro_{{ item.id }}__valor_bolsa" value="{{ item.valor_bolsa if item.valor_bolsa is not none else '' }}" aria-label="Bolsa de {{ item.nome }}"></td>
+            <td><input class="form-control form-control-sm" style="min-width:125px" type="number" min="0" step="0.01" name="registro_{{ item.id }}__aux_transporte" value="{{ item.aux_transporte if item.aux_transporte is not none else '' }}" aria-label="Auxílio transporte de {{ item.nome }}"></td>
+            <td><input class="form-control form-control-sm" style="min-width:150px" name="registro_{{ item.id }}__banco" value="{{ item.banco or '' }}" aria-label="Banco de {{ item.nome }}"></td>
+            <td><input class="form-control form-control-sm" style="min-width:100px" name="registro_{{ item.id }}__agencia" value="{{ item.agencia or '' }}" aria-label="Agência de {{ item.nome }}"></td>
+            <td><input class="form-control form-control-sm" style="min-width:140px" name="registro_{{ item.id }}__conta" value="{{ item.conta or '' }}" aria-label="Conta corrente de {{ item.nome }}"></td>
+            <td><input class="form-control form-control-sm" style="min-width:115px" type="number" min="0" step="0.01" name="registro_{{ item.id }}__retroativo" value="{{ item.retroativo if item.retroativo is not none else 0 }}" aria-label="Retroativo de {{ item.nome }}"></td>
+            <td><input class="form-control form-control-sm" style="min-width:210px" name="registro_{{ item.id }}__obs_retroativo" value="{{ item.obs_retroativo or '' }}" aria-label="Observação do retroativo de {{ item.nome }}"></td>
+            <td><input class="form-control form-control-sm" style="min-width:200px" name="registro_{{ item.id }}__processo" value="{{ item.processo or '' }}" aria-label="Processo de {{ item.nome }}"></td>
+            <td>{% if item.pendencias %}<span class="badge text-bg-warning">{{ item.pendencias|length }} pendência(s)</span><div class="small text-muted mt-1">{{ item.pendencias|join('; ') }}</div>{% else %}<span class="badge text-bg-success">Dados básicos conferidos</span>{% endif %}</td>
+          </tr>
+        {% else %}<tr><td colspan="14" class="text-center text-muted py-4">Nenhum vínculo elegível encontrado nesta competência.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card-body border-top d-flex justify-content-end"><button class="btn btn-primary" {% if not registros %}disabled{% endif %}><i class="bi bi-save me-1"></i>Salvar alterações</button></div>
+  </form>
 </div>
-
-<div class="card">
-  <div class="card-body">
-    <form method="post" action="{{ url_for('main.exportar_folha_estagios') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="mes" value="{{ mes_ref }}">
-      <div class="form-check mb-3">
-        <input class="form-check-input" type="checkbox" id="confirmar_conferencia" name="confirmar_conferencia" value="1" required>
-        <label class="form-check-label" for="confirmar_conferencia">Conferi a prévia e estou ciente de que as pendências identificadas precisam ser verificadas antes do envio institucional.</label>
-      </div>
-      <button class="btn btn-success" {% if not registros %}disabled{% endif %}>
-        <i class="bi bi-file-earmark-excel me-1"></i>Gerar planilha Excel da competência
-      </button>
-      <p class="small text-muted mt-2 mb-0">O arquivo terá a folha principal e uma aba auxiliar “Conferência” com as pendências detectadas automaticamente.</p>
-    </form>
-  </div>
-</div>
+<div class="card"><div class="card-body">
+  <form method="post" action="{{ url_for('main.exportar_folha_estagios') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="mes" value="{{ mes_ref }}">
+    <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="confirmar_conferencia" name="confirmar_conferencia" value="1" required>
+      <label class="form-check-label" for="confirmar_conferencia">Salvei as alterações necessárias, conferi a prévia atualizada e estou ciente de que as pendências identificadas precisam ser verificadas antes do envio institucional.</label>
+    </div>
+    <button class="btn btn-success" {% if not registros %}disabled{% endif %}><i class="bi bi-file-earmark-excel me-1"></i>Gerar planilha Excel da competência</button>
+    <p class="small text-muted mt-2 mb-0">A planilha terá a folha principal e uma aba auxiliar “Conferência” com as pendências detectadas automaticamente.</p>
+  </form>
+</div></div>
 {% endblock %}
