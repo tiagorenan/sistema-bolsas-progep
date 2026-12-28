@@ -1212,12 +1212,14 @@ def _dados_folha_pagamentos(mes_ref, modalidade):
             item["pagamento_status"] = payment.get("status") or "PREVIA"
             item["pagamento_id"] = payment.get("id")
         else:
+            retroativo_base = float(item.get("retroativo") or 0)
             item["valor_transporte"] = item.get("aux_transporte") or 0
             item["valor_retroativo"] = 0
             item["retroativo"] = 0
             item["obs_retroativo"] = ""
             item["pagamento_status"] = "PREVIA"
             item["pagamento_id"] = None
+            item["retroativo_cadastro_ignorado"] = retroativo_base > 0
         pendencias = []
         if not item.get("valor_bolsa") or float(item.get("valor_bolsa") or 0) <= 0:
             pendencias.append("Valor da bolsa não informado")
@@ -1229,6 +1231,8 @@ def _dados_folha_pagamentos(mes_ref, modalidade):
                 pendencias.append(message)
         if float(item.get("retroativo") or 0) > 0 and not item.get("obs_retroativo"):
             pendencias.append("Justificativa do retroativo não informada")
+        if item.get("retroativo_cadastro_ignorado"):
+            pendencias.append("Retroativo sem competência própria no cadastro-base foi zerado nesta prévia; informe somente no mês devido")
         try:
             data_inicio_vinculo = datetime.strptime(item.get("data_inicio"), "%Y-%m-%d").date()
             data_fim_raw = item.get("data_termino") or item.get("data_fim")
