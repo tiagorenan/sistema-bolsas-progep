@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Consulta Geral – SUGEB{% endblock %}
+{% block page_title %}Consulta Geral{% endblock %}
+{% block content %}
+<div class="page-intro"><h2>Histórico de pessoas</h2><p>Consulte inscrições, processos seletivos e vínculos ativos ou encerrados em um único lugar.</p></div>
+{% if selecionada %}
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div><a href="{{ url_for('main.consulta_geral') }}" class="btn btn-sm btn-outline-secondary mb-2"><i class="bi bi-arrow-left me-1"></i>Voltar à lista</a><h3 class="h4 mb-1">{{ selecionada.nome }}</h3><div class="text-muted">{{ selecionada.cpf|cpf }}</div></div>
+  </div>
+  <div class="card mb-3"><div class="card-header">Dados básicos e inscrições no Forms</div><div class="card-body">
+    {% for p in inscricoes %}
+    <div class="border rounded-3 p-3 mb-2">
+      <div class="row g-3">
+        <div class="col-md-4"><small class="text-muted d-block">Nome completo</small><strong>{{ p.nome }}</strong></div>
+        <div class="col-md-4"><small class="text-muted d-block">CPF</small>{{ p.cpf|cpf }}</div>
+        <div class="col-md-4"><small class="text-muted d-block">Data de nascimento</small>{{ p.data_nascimento|fmt_date if p.data_nascimento else '—' }}</div>
+        <div class="col-md-4"><small class="text-muted d-block">E-mail</small>{{ p.email or '—' }}</div>
+        <div class="col-md-4"><small class="text-muted d-block">Telefones / contatos</small>{{ p.contatos or '—' }}</div>
+        <div class="col-md-4"><small class="text-muted d-block">Bairro / cidade</small>{{ p.bairro_cidade or '—' }}</div>
+        <div class="col-md-4"><small class="text-muted d-block">Curso / período</small>{{ p.curso }} · {{ p.periodo or '—' }}</div>
+        <div class="col-md-4"><small class="text-muted d-block">Campus / cota</small>{{ p.campus or '—' }} · {{ p.modalidade_cota or '—' }}</div>
+        <div class="col-md-4"><small class="text-muted d-block">Inscrição</small>{{ p.data_inscricao|fmt_date }}</div>
+        <div class="col-12"><small class="text-muted d-block">Disponibilidade</small>{{ p.disponibilidade or '—' }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div></div>
+  <div class="card"><div class="card-header">Linha do tempo — histórico por CPF</div><div class="card-body">
+    {% for item in timeline|reverse %}
+      <div class="border-start border-3 ps-3 pb-4 ms-2">
+        <div class="small text-muted">{{ item.data|fmt_date if item.data else 'Data não registrada' }} · {{ item.tipo }}</div>
+        <div class="fw-semibold">{{ item.titulo }}</div><div>{{ item.local }}</div>
+        {% if item.detalhe %}<div class="small text-muted mt-1">{{ item.detalhe }}</div>{% endif %}
+      </div>
+    {% else %}<div class="text-muted text-center py-4">Ainda não há eventos de seleção ou vínculo para esta pessoa.</div>{% endfor %}
+  </div></div>
+{% else %}
+  <div class="card mb-3"><div class="card-body"><form method="get" class="row g-2 align-items-end">
+    <div class="col-12 col-md-4"><label class="form-label small">CPF</label><input name="cpf" class="form-control form-control-sm" value="{{ cpf_busca }}" placeholder="000.000.000-00" inputmode="numeric" maxlength="14" autocomplete="off"></div>
+    <div class="col-12 col-md-6"><label class="form-label small">Nome</label><input name="nome" class="form-control form-control-sm" value="{{ termo_nome }}" placeholder="Buscar pelo nome completo"></div>
+    <div class="col-12 col-md-2"><button class="btn btn-sm btn-ufpe w-100">Buscar</button></div>
+  </form></div></div>
+  <div class="card"><div class="card-header">{{ pessoas|length }} pessoa(s) · ordem alfabética</div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Nome completo</th><th>CPF</th><th>Curso</th><th>Modalidade</th><th>Última inscrição</th><th></th></tr></thead><tbody>
+  {% for p in pessoas %}<tr><td><strong>{{ p.nome }}</strong></td><td>{{ p.cpf|cpf }}</td><td>{{ p.curso }}</td><td>{{ p.modalidade }}</td><td>{{ p.data_inscricao|fmt_date }}</td><td>{% if p.cpf %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.consulta_geral', cpf_detalhe=p.cpf) }}">Abrir dossiê</a>{% else %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.consulta_geral', pessoa_id=p.id) }}">Abrir dossiê</a>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="text-center text-muted py-4">Nenhuma pessoa encontrada.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+{% endif %}
+{% endblock %}
