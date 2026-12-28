@@ -13,7 +13,7 @@
         <option value="todos" {% if situacao_sel=='todos' %}selected{% endif %}>Todos</option>
       </select></div>
       <div class="col-12 col-md-3"><label class="form-label mb-1">Curso</label><select name="curso" class="form-select form-select-sm"><option value="">Todos os cursos</option>{% for c in cursos %}<option value="{{ c }}" {% if c==curso_sel %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></div>
-      <div class="col-6 col-md-2"><label class="form-label mb-1">CPF</label><input name="cpf" class="form-control form-control-sm" value="{{ cpf_sel or '' }}" placeholder="CPF"></div>
+      <div class="col-6 col-md-2"><label class="form-label mb-1">CPF</label><input name="cpf" class="form-control form-control-sm" value="{{ cpf_sel or '' }}" placeholder="000.000.000-00" inputmode="numeric" maxlength="14" autocomplete="off"></div>
       <div class="col-6 col-md-2"><label class="form-label mb-1">Nome</label><input name="nome" class="form-control form-control-sm" value="{{ nome_sel }}" placeholder="Nome"></div>
       <div class="col-12 col-md-2"><button class="btn btn-sm btn-ufpe w-100">Filtrar</button></div>
     </form>
@@ -25,7 +25,7 @@
 <div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Nome / contato</th><th>CPF</th><th>Curso</th><th>Período</th><th>Rejeições</th><th style="min-width:280px">Departamento de destino</th><th></th></tr></thead><tbody>
 {% for cd in lista %}<tr>
 <td><strong>{{ cd.nome }}</strong><div class="small text-muted">{{ cd.email or cd.contatos or 'Contato não informado' }}</div></td>
-<td>{{ cd.cpf }}</td><td>{{ cd.curso }}</td><td>{{ cd.periodo or '—' }}</td><td><span class="badge {% if cd.total_rej %}text-bg-warning{% else %}text-bg-light{% endif %}">{{ cd.total_rej }}</span></td>
+<td>{{ cd.cpf|cpf }}</td><td>{{ cd.curso }}</td><td>{{ cd.periodo or '—' }}</td><td><span class="badge {% if cd.total_rej %}text-bg-warning{% else %}text-bg-light{% endif %}">{{ cd.total_rej }}</span></td>
 <td>{% if cd.ultimo_status not in ['ENVIADO','EM_ANALISE','APROVADO'] %}<form method="post" action="{{ url_for('main.encaminhar_candidatos') }}" class="d-flex gap-2">
 <input type="hidden" name="candidato_id" value="{{ cd.id }}">
 <select name="unidade_id" class="form-select form-select-sm" required><option value="">Selecione o departamento...</option>{% for u in unidades %}<option value="{{ u.id }}">{{ u.centro }} — {{ u.nome }}</option>{% endfor %}</select>
