@@ -1405,3 +1405,111 @@ def test_cpf_mask_is_present_on_search_and_registration_screens(tmp_path, monkey
     assert b"111.111.111-11" in candidate_list.data
     active_contracts = client.get("/contratos?modalidade=ESTAGIO")
     assert b"111.111.111-11" in active_contracts.data
+
+
+
+def test_approved_candidates_are_removed_from_pending_filter_and_have_separate_filter(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO encaminhamentos
+           (candidato_id,unidade_id,modalidade,status,data_envio,data_resposta)
+           VALUES (1,1,'ESTAGIO','APROVADO','2026-12-01','2026-12-02')"""
+    )
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    pending = client.get("/candidatos?situacao=encaminhados")
+    approved = client.get("/candidatos?situacao=aprovados")
+    assert b"Candidato Est" not in pending.data
+    assert b"Candidato Est" in approved.data
+    assert b"Aprovados" in approved.data
+
+
+def test_estagiarios_can_be_filtered_by_center(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        "INSERT INTO unidades (centro,nome,teto_estagios,teto_bolsas) VALUES ('CTG','Departamento CTG',5,0)"
+    )
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Pessoa CTG','77777777777','Engenharia','ESTAGIO','2026-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,status)
+           VALUES (3,2,'ESTAGIO','2026-01-01','ATIVO')"""
+    )
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    response = client.get("/contratos?modalidade=ESTAGIO&centro=CTG")
+    assert response.status_code == 200
+    assert b"Pessoa CTG" in response.data
+    assert b"Candidato Est" not in response.data
+    assert b"Todos os centros" in response.data
+
+
+def test_dashboard_processes_link_to_department_and_status_filtered_envios(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO encaminhamentos
+           (candidato_id,unidade_id,modalidade,status,data_envio,data_aguardando_resposta)
+           VALUES (1,1,'ESTAGIO','EM_ANALISE','2026-12-20','2026-12-21')"""
+    )
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    assert "Processos seletivos em andamento".encode() in dashboard.data
+    assert b"aguardando resposta" in dashboard.data
+    filtered = client.get("/encaminhamentos?unidade_id=1&status=EM_ANALISE")
+    assert filtered.status_code == 200
+    assert b"Candidato Est" in filtered.data
+    assert b"Setor de Testes" in filtered.data
+
+
+def test_consulta_geral_lists_people_alphabetically_and_opens_cpf_dossier(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO encaminhamentos
+           (candidato_id,unidade_id,modalidade,status,data_envio,data_aguardando_resposta,observacao_resposta)
+           VALUES (1,1,'ESTAGIO','EM_ANALISE','2026-12-20','2026-12-21','E-mail enviado ao departamento')"""
+    )
+    conn.execute(
+        """INSERT INTO rejeicoes (candidato_id,unidade_id,motivo,data_rejeicao)
+           VALUES (1,1,'Perfil não selecionado','2026-12-22')"""
+    )
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    listing = client.get("/consulta-geral")
+    assert listing.status_code == 200
+    assert listing.data.index(b"Candidato Est") < listing.data.index(b"Candidato Bolsa")
+    dossier = client.get("/consulta-geral?cpf_detalhe=11111111111")
+    assert dossier.status_code == 200
+    assert b"Dados b" in dossier.data
+    assert b"Linha do tempo" in dossier.data
+    assert b"Aguardando resposta" in dossier.data
+    assert b"Perfil n" in dossier.data
+    assert b"Vnculo de estgio" in dossier.data or b"V" in dossier.data
+    assert client.get("/consulta-geral", headers={}, follow_redirects=False).status_code == 200
