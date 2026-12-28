@@ -74,14 +74,10 @@
         <tr>
           <td><strong>{{ u.centro }}</strong></td>
           <td>{{ u.nome }}</td>
-          <td><form method="post" action="{{ url_for('main.atualizar_contato_departamento', uid=u.id) }}" class="d-flex flex-column gap-1">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input name="responsavel_nome" class="form-control form-control-sm" placeholder="Nome do responsável" value="{{ u.responsavel_nome or '' }}">
-            <div class="input-group input-group-sm"><input type="email" name="responsavel_email" class="form-control" placeholder="E-mail institucional" value="{{ u.responsavel_email or '' }}"><button class="btn btn-outline-primary">Salvar</button></div>
-          </form></td>
+          <td>{{ u.responsavel_nome or 'Não informado' }}<br><small class="text-muted">{{ u.responsavel_email or 'Sem e-mail cadastrado' }}</small></td>
           <td class="text-center">{{ u.estagios_ativos if modalidade == 'ESTAGIO' else u.bolsas_ativas }}</td>
           <td class="text-center">{{ u.teto_estagios if modalidade == 'ESTAGIO' else u.teto_bolsas }}</td>
-          <td><button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalEdit{{ u.id }}">Editar teto</button></td>
+          <td class="text-nowrap"><button class="btn btn-sm btn-outline-primary mb-1" data-bs-toggle="modal" data-bs-target="#modalDados{{ u.id }}">Editar</button><button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalEdit{{ u.id }}">Editar teto</button></td>
         </tr>
       {% else %}<tr><td colspan="6" class="text-center text-muted py-4">Nenhum departamento cadastrado.</td></tr>{% endfor %}
       </tbody>
@@ -112,6 +108,23 @@
     </table>
   </div>
 </div>
+
+
+{% for u in lista %}
+<div class="modal fade" id="modalDados{{ u.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.editar_dados_unidade', uid=u.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="modal-header"><h5 class="modal-title">Editar departamento / unidade</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <label class="form-label fw-semibold">Centro / órgão</label><input name="centro" class="form-control mb-3" maxlength="80" value="{{ u.centro }}" required>
+      <label class="form-label fw-semibold">Nome do departamento / unidade</label><input name="nome" class="form-control mb-3" maxlength="160" value="{{ u.nome }}" required>
+      <label class="form-label fw-semibold">Responsável</label><input name="responsavel_nome" class="form-control mb-3" value="{{ u.responsavel_nome or '' }}">
+      <label class="form-label fw-semibold">E-mail do responsável</label><input type="email" name="responsavel_email" class="form-control" value="{{ u.responsavel_email or '' }}">
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Salvar dados</button></div>
+  </form>
+</div></div></div>
+{% endfor %}
 
 {% for u in lista %}
 <div class="modal fade" id="modalEdit{{ u.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
