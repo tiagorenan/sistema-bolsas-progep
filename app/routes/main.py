@@ -147,15 +147,14 @@ def candidatos():
            FROM candidatos cd WHERE cd.modalidade=?"""
     params = [modalidade]
     ultimo_status_sql = "(SELECT e.status FROM encaminhamentos e WHERE e.candidato_id=cd.id ORDER BY e.id DESC LIMIT 1)"
-    possui_vinculo_ativo_sql = "EXISTS (SELECT 1 FROM contratos ct WHERE ct.candidato_id=cd.id AND ct.status='ATIVO')"
     if filtro == "disponiveis":
-        q += f" AND COALESCE({ultimo_status_sql}, '') NOT IN ('ENVIADO','EM_ANALISE','APROVADO') AND NOT {possui_vinculo_ativo_sql}"
+        q += f" AND COALESCE({ultimo_status_sql}, '') NOT IN ('ENVIADO','EM_ANALISE','APROVADO')"
     elif filtro == "encaminhados":
-        q += f" AND COALESCE({ultimo_status_sql}, '') IN ('ENVIADO','EM_ANALISE') AND NOT {possui_vinculo_ativo_sql}"
+        q += f" AND COALESCE({ultimo_status_sql}, '') IN ('ENVIADO','EM_ANALISE')"
     elif filtro == "aprovados":
         q += f" AND COALESCE({ultimo_status_sql}, '') = 'APROVADO'"
     elif filtro == "todos":
-        q += f" AND COALESCE({ultimo_status_sql}, '') <> 'APROVADO' AND NOT {possui_vinculo_ativo_sql}"
+        q += f" AND COALESCE({ultimo_status_sql}, '') <> 'APROVADO'"
     if cpf:
         q += " AND REPLACE(REPLACE(REPLACE(cd.cpf, '.', ''), '-', ''), '/', '') LIKE ?"
         params.append(f"%{cpf}%")
