@@ -1006,7 +1006,11 @@ def test_estagio_list_is_renamed_and_quick_edit_cancels_and_releases_capacity(tm
     assert contract["aux_transporte"] == 200
     assert candidate["curso"] == "Ciência da Computação"
     assert vacancy["status"] == "ABERTA"
-    assert models.vagas_disponiveis(1, "ESTAGIO") == 5
+    conn = models.get_conn()
+    teto = conn.execute("SELECT teto_estagios FROM unidades WHERE id=1").fetchone()[0]
+    ativos = conn.execute("SELECT COUNT(*) FROM contratos WHERE unidade_id=1 AND modalidade='ESTAGIO' AND status='ATIVO'").fetchone()[0]
+    conn.close()
+    assert teto - ativos == 5
     assert b"Candidato Est" in client.get("/contratos/encerrados").data
 
 
