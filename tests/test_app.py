@@ -1617,3 +1617,28 @@ def test_contract_deletion_keeps_candidate_and_is_scoped_to_current_modality(tmp
     assert conn.execute("SELECT COUNT(*) FROM candidatos WHERE id=1").fetchone()[0] == 1
     conn.close()
 
+def test_gestor_must_reenter_own_admin_password_for_deletion(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    _create_admin_account()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "GESTOR"
+        sess["username"] = "admin-teste"
+
+    client.post("/registros/excluir", data={
+        "tipo": "contrato_ativo", "modalidade": "ESTAGIO",
+        "ids": ["1"], "senha_administrador": "senha-errada"
+    })
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE id=1").fetchone()[0] == 1
+    conn.close()
+
+    client.post("/registros/excluir", data={
+        "tipo": "contrato_ativo", "modalidade": "ESTAGIO",
+        "ids": ["1"], "senha_administrador": "senha-admin-segura"
+    })
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE id=1").fetchone()[0] == 0
+    conn.close()
+
