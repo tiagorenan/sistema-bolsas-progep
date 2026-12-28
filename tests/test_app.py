@@ -1669,6 +1669,14 @@ def test_monthly_estagio_payment_preview_filters_competence_and_flags_missing_fi
         """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,data_fim,data_termino,status,valor_bolsa)
            VALUES (4,1,'ESTAGIO','2025-01-01','2025-12-31','2025-12-31','ENCERRADO',900)"""
     )
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Estagiário com pendências','55555555555','Computação','ESTAGIO','2026-02-10')"""
+    )
+    conn.execute(
+        """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,data_fim,status,valor_bolsa,retroativo)
+           VALUES (5,1,'ESTAGIO','2026-02-10','2026-02-20','ATIVO',500,100)"""
+    )
     conn.commit()
     conn.close()
 
@@ -1683,6 +1691,9 @@ def test_monthly_estagio_payment_preview_filters_competence_and_flags_missing_fi
     assert "Estagiário encerrado".encode("utf-8") not in response.data
     assert b"950" in response.data
     assert "Vínculos na competência".encode("utf-8") in response.data
+    assert "Estagiário com pendências".encode("utf-8") in response.data
+    assert "Vigência parcial na competência".encode("utf-8") in response.data
+    assert "Retroativo sem competência própria".encode("utf-8") in response.data
 
 
 def test_estagio_payment_export_requires_confirmation_and_contains_review_sheet(tmp_path, monkeypatch):
