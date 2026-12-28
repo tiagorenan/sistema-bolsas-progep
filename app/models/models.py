@@ -196,6 +196,28 @@ def init_db():
     )""")
 
 
+    # Histórico financeiro imutável por contrato e competência.
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS pagamentos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        contrato_id INTEGER NOT NULL REFERENCES contratos(id) ON DELETE RESTRICT,
+        competencia TEXT NOT NULL CHECK(competencia GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+        valor_bolsa REAL NOT NULL DEFAULT 0,
+        valor_transporte REAL NOT NULL DEFAULT 0,
+        valor_retroativo REAL NOT NULL DEFAULT 0,
+        obs_retroativo TEXT,
+        banco TEXT,
+        agencia TEXT,
+        conta TEXT,
+        processo TEXT,
+        status TEXT NOT NULL DEFAULT 'PREVIA' CHECK(status IN ('PREVIA','FECHADO')),
+        criado_por TEXT,
+        data_registro TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(contrato_id, competencia)
+    )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_pagamentos_competencia ON pagamentos(competencia,status)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_pagamentos_contrato ON pagamentos(contrato_id,competencia DESC)")
+
     # Regras de prazo configuráveis por modalidade e sobrescritas opcionais por contrato.
     c.execute("""
     CREATE TABLE IF NOT EXISTS regras_prazo (
@@ -333,6 +355,8 @@ def init_db():
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.tokens_recuperacao FROM anon, authenticated")
         c.execute("ALTER TABLE public.logs_exclusao ENABLE ROW LEVEL SECURITY")
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.logs_exclusao FROM anon, authenticated")
+        c.execute("ALTER TABLE public.pagamentos ENABLE ROW LEVEL SECURITY")
+        c.execute("REVOKE ALL PRIVILEGES ON TABLE public.pagamentos FROM anon, authenticated")
 
     conn.commit()
     conn.close()
