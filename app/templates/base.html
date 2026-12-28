@@ -56,7 +56,7 @@
       <a class="nav-link {% if request.endpoint=='main.contratos_encerrados' %}active{% endif %}" href="{{ url_for('main.contratos_encerrados') }}"><i class="bi bi-archive"></i> Contratos encerrados</a>
       <span class="nav-section">Estrutura e relatórios</span>
       <a class="nav-link {% if request.endpoint in ['main.unidades','main.editar_unidade'] %}active{% endif %}" href="{{ url_for('main.unidades') }}"><i class="bi bi-buildings"></i> Unidades e vagas</a>
-      {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link" href="{{ url_for('main.exportar_pagamento', modalidade='ESTAGIO', mes=now_mes) }}"><i class="bi bi-file-earmark-spreadsheet"></i> Pagamento de estágios</a>{% endif %}
+      {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link {% if request.endpoint in ['main.pagamento_estagios','main.exportar_folha_estagios'] %}active{% endif %}" href="{{ url_for('main.pagamento_estagios') }}"><i class="bi bi-file-earmark-spreadsheet"></i> Pagamento de estágios</a>{% endif %}
       {% if session.get('role') == 'BOLSA' %}<a class="nav-link" href="{{ url_for('main.exportar_pagamento', modalidade='BOLSA', mes=now_mes) }}"><i class="bi bi-file-earmark-spreadsheet"></i> Pagamento PROMULTI</a>{% endif %}
     </nav>
     {% else %}
