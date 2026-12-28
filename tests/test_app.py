@@ -1418,3 +1418,50 @@ def test_cpf_mask_is_present_on_search_and_registration_screens(tmp_path, monkey
     assert b"111.111.111-11" in candidate_list.data
     active_contracts = client.get("/contratos?modalidade=ESTAGIO")
     assert b"111.111.111-11" in active_contracts.data
+
+def test_consulta_geral_list_search_and_person_dossier_render(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    listing = client.get("/consulta-geral")
+    assert listing.status_code == 200
+    assert "Candidato Estágio".encode() in listing.data
+    assert b"111.111.111-11" in listing.data
+
+    by_name = client.get("/consulta-geral?q=Candidato")
+    assert by_name.status_code == 200
+    assert "Candidato Estágio".encode() in by_name.data
+    assert "Candidato Bolsa".encode() not in by_name.data
+
+    by_cpf = client.get("/consulta-geral?q=111.111.111-11")
+    assert by_cpf.status_code == 200
+    assert "Candidato Estágio".encode() in by_cpf.data
+
+    conn = models.get_conn()
+    candidate = conn.execute(
+        "SELECT id FROM candidatos WHERE cpf=? AND modalidade='ESTAGIO'",
+        ("11111111111",),
+    ).fetchone()
+    unit = conn.execute(
+        "SELECT id FROM unidades WHERE centro=? AND nome=?",
+        ("CCEN", "Setor de Testes"),
+    ).fetchone()
+    assert candidate is not None
+    assert unit is not None
+    conn.execute(
+        """INSERT INTO contratos
+           (candidato_id, unidade_id, modalidade, data_inicio, status, valor_bolsa)
+           VALUES (?, ?, 'ESTAGIO', '2026-02-01', 'ATIVO', 900)""",
+        (candidate["id"], unit["id"]),
+    )
+    conn.commit()
+    conn.close()
+
+    dossier = client.get("/consulta-geral/11111111111")
+    assert dossier.status_code == 200
+    assert "Candidato Estágio".encode() in dossier.data
+    assert "Setor de Testes".encode() in dossier.data
+    assert "Linha do tempo".encode() in dossier.data
