@@ -1589,6 +1589,8 @@ def atualizar_encaminhamento(eid):
                 WHERE REPLACE(REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/',''),' ','')=?
                   AND ct.modalidade=? AND ct.status='ATIVO' LIMIT 1""",
                 (cpf_normalizado,modalidade)).fetchone()
+            if existente:
+                raise ValueError("Este CPF já possui um vínculo ativo nesta modalidade.")
             if not existente:
                 conn.execute("""INSERT INTO contratos
                     (candidato_id,unidade_id,modalidade,data_inicio,data_fim,valor_bolsa,aux_transporte,status)
