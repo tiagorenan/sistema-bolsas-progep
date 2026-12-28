@@ -1642,3 +1642,94 @@ def test_gestor_must_reenter_own_admin_password_for_deletion(tmp_path, monkeypat
     assert conn.execute("SELECT COUNT(*) FROM contratos WHERE id=1").fetchone()[0] == 0
     conn.close()
 
+
+
+def test_monthly_estagio_payment_preview_filters_competence_and_flags_missing_fields(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """UPDATE contratos SET valor_bolsa=950,aux_transporte=180,banco='Banco Demo',
+           agencia='1234',conta='56789-0',processo='23000.000001/2026-00'
+           WHERE id=1"""
+    )
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Estagiária Março','33333333333','Computação','ESTAGIO','2026-03-01')"""
+    )
+    conn.execute(
+        """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,data_fim,status,valor_bolsa)
+           VALUES (3,1,'ESTAGIO','2026-03-01','2027-02-28','ATIVO',1000)"""
+    )
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Estagiário encerrado','44444444444','Computação','ESTAGIO','2025-01-01')"""
+    )
+    conn.execute(
+        """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,data_fim,data_termino,status,valor_bolsa)
+           VALUES (4,1,'ESTAGIO','2025-01-01','2025-12-31','2025-12-31','ENCERRADO',900)"""
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    response = client.get("/pagamento/estagios?mes=2026-02")
+    assert response.status_code == 200
+    assert b"Candidato Est" in response.data
+    assert b"EstagiÃ¡ria MarÃ§o" not in response.data
+    assert b"EstagiÃ¡rio encerrado" not in response.data
+    assert b"950" in response.data
+    assert b"VÃ­nculos na competÃªncia" in response.data
+
+
+def test_estagio_payment_export_requires_confirmation_and_contains_review_sheet(tmp_path, monkeypatch):
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """UPDATE contratos SET valor_bolsa=950,aux_transporte=180,banco='Banco Demo',
+           agencia='1234',conta='56789-0',processo='23000.000001/2026-00'
+           WHERE id=1"""
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    rejected = client.post("/pagamento/estagios/exportar", data={"mes": "2026-02"})
+    assert rejected.status_code == 302
+    assert "/pagamento/estagios" in rejected.headers["Location"]
+
+    exported = client.post("/pagamento/estagios/exportar", data={
+        "mes": "2026-02", "confirmar_conferencia": "1"
+    })
+    assert exported.status_code == 200
+    assert exported.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    workbook = load_workbook(BytesIO(exported.data), data_only=True)
+    assert workbook.sheetnames == ["Pagamento Estágios", "Conferência"]
+    sheet = workbook["Pagamento Estágios"]
+    assert sheet["A7"].value == "#"
+    assert sheet["B7"].value == "NOME"
+    assert sheet["B8"].value == "Candidato Estágio"
+    assert sheet["G8"].value == 950
+    assert workbook["Conferência"]["A3"].value == "NOME"
+
+
+def test_estagio_payment_module_is_restricted_to_estagio_role(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "BOLSA"
+    assert client.get("/pagamento/estagios").status_code == 403
+    assert client.post("/pagamento/estagios/exportar", data={
+        "mes": "2026-02", "confirmar_conferencia": "1"
+    }).status_code == 403
