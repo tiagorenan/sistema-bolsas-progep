@@ -1845,14 +1845,21 @@ def excluir_registros():
 
     modalidade = role
     tipo = request.form.get("tipo", "")
+    destinos = {
+        "pessoa": url_for("main.consulta_geral"),
+        "candidato": url_for("main.candidatos"),
+        "contrato_ativo": url_for("main.contratos", modalidade=modalidade),
+        "contrato_encerrado": url_for("main.contratos_encerrados"),
+    }
+    destino = destinos.get(tipo, url_for("main.dashboard"))
     ids_brutos = request.form.getlist("ids")
     senha_admin = request.form.get("senha_administrador", "")
     if not senha_admin:
         flash("Informe a senha do Administrador Geral para confirmar a exclusão.", "danger")
-        return redirect(request.referrer or url_for("main.dashboard"))
+        return redirect(destino)
     if not ids_brutos or len(ids_brutos) > 500:
         flash("Selecione ao menos um registro (limite de 500 por operação).", "warning")
-        return redirect(request.referrer or url_for("main.dashboard"))
+        return redirect(destino)
 
     conn = get_conn()
     try:
@@ -1862,7 +1869,7 @@ def excluir_registros():
         if not admin or not check_password_hash(admin["password_hash"], senha_admin):
             conn.rollback()
             flash("Senha do Administrador Geral incorreta. Nenhum registro foi excluído.", "danger")
-            return redirect(request.referrer or url_for("main.dashboard"))
+            return redirect(destino)
 
         candidate_ids = []
         contract_ids = []
@@ -1871,7 +1878,7 @@ def excluir_registros():
             cpfs = [value for value in cpfs if len(value) == 11]
             if not cpfs:
                 flash("A seleção não contém CPFs válidos.", "warning")
-                return redirect(request.referrer or url_for("main.consulta_geral"))
+                return redirect(destino)
             marks = ",".join("?" for _ in cpfs)
             rows = conn.execute(
                 "SELECT id FROM candidatos WHERE modalidade=? AND "
@@ -1884,7 +1891,7 @@ def excluir_registros():
             selected = sorted({int(value) for value in ids_brutos if value.isdigit() and int(value) > 0})
             if not selected:
                 flash("Seleção de candidatos inválida.", "warning")
-                return redirect(request.referrer or url_for("main.candidatos"))
+                return redirect(destino)
             marks = ",".join("?" for _ in selected)
             rows = conn.execute(
                 f"SELECT id FROM candidatos WHERE modalidade=? AND id IN ({marks})",
@@ -1896,7 +1903,7 @@ def excluir_registros():
             selected = sorted({int(value) for value in ids_brutos if value.isdigit() and int(value) > 0})
             if not selected:
                 flash("Seleção de contratos inválida.", "warning")
-                return redirect(request.referrer or url_for("main.contratos"))
+                return redirect(destino)
             expected_status = "ATIVO" if tipo == "contrato_ativo" else "ENCERRADO"
             marks = ",".join("?" for _ in selected)
             rows = conn.execute(
@@ -1911,7 +1918,7 @@ def excluir_registros():
         if tipo in ("pessoa", "candidato"):
             if not candidate_ids:
                 flash("Nenhum registro elegível foi encontrado para exclusão.", "warning")
-                return redirect(request.referrer or url_for("main.dashboard"))
+                return redirect(destino)
             marks = ",".join("?" for _ in candidate_ids)
             linked = conn.execute(
                 f"SELECT id FROM contratos WHERE modalidade=? AND candidato_id IN ({marks})",
@@ -1920,7 +1927,7 @@ def excluir_registros():
             contract_ids = [int(row["id"]) for row in linked]
         elif not contract_ids:
             flash("Nenhum contrato elegível foi encontrado para exclusão.", "warning")
-            return redirect(request.referrer or url_for("main.dashboard"))
+            return redirect(destino)
 
         # Remove primeiro os dependentes para respeitar as chaves estrangeiras.
         if contract_ids:
@@ -1951,5 +1958,5 @@ def excluir_registros():
     finally:
         conn.close()
 
-    return redirect(request.referrer or url_for("main.dashboard"))
+    return redirect(destino)
 
