@@ -977,6 +977,7 @@ def test_estagio_list_is_renamed_and_quick_edit_cancels_and_releases_capacity(tm
         ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"))
     seed_records()
     conn = models.get_conn()
+    conn.execute("UPDATE unidades SET teto_estagios=5 WHERE id=1")
     conn.execute("INSERT INTO vagas (unidade_id,modalidade,status,descricao) VALUES (1,'ESTAGIO','OCUPADA','Vaga ocupada')")
     conn.commit()
     conn.close()
