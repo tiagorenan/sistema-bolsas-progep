@@ -2,7 +2,12 @@
 {% block title %}Envios e retornos – SUGEB{% endblock %}
 {% block page_title %}Envios e retornos{% endblock %}
 {% block content %}
-<div class="page-intro"><h2>Departamentos com candidatos pendentes</h2><p>Os departamentos sem pré-encaminhamentos pendentes ficam ocultos. Prepare o e-mail, acompanhe a resposta e registre a decisão.</p></div>
+<div class="page-intro"><h2>Envios, retornos e vagas</h2><p>Acompanhe os candidatos por departamento, filtre os status e consulte as vagas ainda abertas.</p></div>
+<div class="card mb-3"><div class="card-body"><form method="get" class="row g-2 align-items-end">
+  <div class="col-12 col-md-5"><label class="form-label small">Departamento</label><select name="unidade_id" class="form-select form-select-sm"><option value="">Todos os departamentos</option>{% for d in departamentos %}<option value="{{ d.id }}" {% if unidade_filtro==d.id %}selected{% endif %}>{{ d.centro }} — {{ d.nome }}</option>{% endfor %}{% for v in vagas_abertas %}{% if not departamentos|selectattr('id','equalto',v.unidade_id)|list %}<option value="{{ v.unidade_id }}" {% if unidade_filtro==v.unidade_id %}selected{% endif %}>{{ v.centro }} — {{ v.unidade }}</option>{% endif %}{% endfor %}</select></div>
+  <div class="col-12 col-md-4"><label class="form-label small">Status</label><select name="status" class="form-select form-select-sm"><option value="">Em andamento + vagas abertas</option><option value="ENVIADO" {% if status_filtro=='ENVIADO' %}selected{% endif %}>Pré-encaminhado</option><option value="EM_ANALISE" {% if status_filtro=='EM_ANALISE' %}selected{% endif %}>Aguardando resposta</option><option value="VAGA_ABERTA" {% if status_filtro=='VAGA_ABERTA' %}selected{% endif %}>Vagas em aberto</option><option value="APROVADO" {% if status_filtro=='APROVADO' %}selected{% endif %}>Aprovado</option><option value="REJEITADO" {% if status_filtro=='REJEITADO' %}selected{% endif %}>Rejeitado</option></select></div>
+  <div class="col-12 col-md-3"><button class="btn btn-sm btn-ufpe w-100">Filtrar</button></div>
+</form></div></div>
 <div class="row g-3 mb-4">
 {% for d in departamentos %}<div class="col-12 col-xl-6"><div class="card h-100">
 <div class="card-header d-flex justify-content-between align-items-center"><div><strong>{{ d.centro }} — {{ d.nome }}</strong><div class="small text-muted">{{ d.responsavel_nome or 'Responsável não informado' }}{% if d.responsavel_email %} · {{ d.responsavel_email }}{% endif %}</div></div><span class="badge text-bg-primary">{{ d.pendentes }} pendente(s)</span></div>
@@ -52,6 +57,11 @@ Setor responsável — PROGEP / UFPE</textarea>
 <div class="col-12"><div class="card"><div class="card-body text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>Nenhum departamento possui candidatos pré-encaminhados pendentes.</div></div></div>
 {% endfor %}
 </div>
+{% if vagas_abertas and status_filtro != 'EM_ANALISE' and status_filtro != 'ENVIADO' %}
+<div class="card mb-3"><div class="card-header">Vagas em aberto</div><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Centro</th><th>Departamento</th><th>Vaga</th></tr></thead><tbody>
+{% for v in vagas_abertas %}<tr><td>{{ v.centro }}</td><td>{{ v.unidade }}</td><td>{{ v.descricao or 'Vaga sem descrição' }}</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endif %}
 <div class="card"><div class="card-header">Histórico de envios e retornos</div><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Data</th><th>Candidato</th><th>Curso</th><th>Departamento</th><th>Status</th></tr></thead><tbody>
 {% for e in historico %}<tr><td>{{ e.data_envio|fmt_date }}</td><td><strong>{{ e.candidato }}</strong><div class="small text-muted">{{ e.cpf|cpf }}</div></td><td>{{ e.curso }}</td><td>{{ e.centro }}<div class="small text-muted">{{ e.unidade }}</div></td><td><span class="badge {% if e.status=='APROVADO' %}text-bg-success{% elif e.status=='REJEITADO' %}text-bg-danger{% elif e.status=='EM_ANALISE' %}text-bg-warning{% else %}text-bg-primary{% endif %}">{{ {'ENVIADO':'Pré-encaminhado','EM_ANALISE':'Aguardando resposta','APROVADO':'Aprovado','REJEITADO':'Rejeitado','DESISTIU':'Desistiu'}.get(e.status,e.status) }}</span>{% if e.status=='EM_ANALISE' and e.data_aguardando_resposta %}<div class="small text-muted">Desde {{ e.data_aguardando_resposta|fmt_date }}</div>{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="text-center text-muted py-4">Ainda não há registros.</td></tr>{% endfor %}</tbody></table></div></div>
