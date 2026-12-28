@@ -1775,17 +1775,24 @@ def test_payment_sheet_inline_edits_persist_and_recalculate(tmp_path, monkeypatc
 
     conn = models.get_conn()
     row = conn.execute(
-        "SELECT valor_bolsa,aux_transporte,banco,agencia,conta,retroativo,obs_retroativo,processo FROM contratos WHERE id=1"
+        """SELECT valor_bolsa,valor_transporte,banco,agencia,conta,valor_retroativo,
+                  obs_retroativo,processo,status
+           FROM pagamentos WHERE contrato_id=1 AND competencia='2026-02'"""
     ).fetchone()
+    contrato = conn.execute("SELECT valor_bolsa,aux_transporte,banco FROM contratos WHERE id=1").fetchone()
     conn.close()
     assert float(row["valor_bolsa"]) == 1250.50
-    assert float(row["aux_transporte"]) == 220.00
+    assert float(row["valor_transporte"]) == 220.00
     assert row["banco"] == "Banco de Demonstração"
     assert row["agencia"] == "1234"
     assert row["conta"] == "98765-4"
-    assert float(row["retroativo"]) == 300.00
+    assert float(row["valor_retroativo"]) == 300.00
     assert row["obs_retroativo"] == "Diferença referente a fevereiro"
     assert row["processo"] == "23000.000001/2026-00"
+    assert row["status"] == "PREVIA"
+    assert float(contrato["valor_bolsa"]) == 900
+    assert contrato["aux_transporte"] is None
+    assert contrato["banco"] is None
 
     refreshed = client.get("/pagamento/estagios?mes=2026-02")
     assert b"1.250,50" in refreshed.data or b"1250.5" in refreshed.data
@@ -1816,8 +1823,10 @@ def test_payment_sheet_inline_edit_is_scoped_to_estagio_role_and_competence(tmp_
     })
     conn = models.get_conn()
     row = conn.execute("SELECT banco FROM contratos WHERE id=2").fetchone()
+    payment = conn.execute("SELECT COUNT(*) FROM pagamentos WHERE contrato_id=2 AND competencia='2026-02'").fetchone()[0]
     conn.close()
     assert row["banco"] is None
+    assert payment == 0
 
 
 def test_contract_list_edit_opens_full_contract_editor_for_both_roles(tmp_path, monkeypatch):
