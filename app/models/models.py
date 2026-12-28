@@ -331,6 +331,8 @@ def init_db():
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.usuarios_contato FROM anon, authenticated")
         c.execute("ALTER TABLE public.tokens_recuperacao ENABLE ROW LEVEL SECURITY")
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.tokens_recuperacao FROM anon, authenticated")
+        c.execute("ALTER TABLE public.logs_exclusao ENABLE ROW LEVEL SECURITY")
+        c.execute("REVOKE ALL PRIVILEGES ON TABLE public.logs_exclusao FROM anon, authenticated")
 
     conn.commit()
     conn.close()
