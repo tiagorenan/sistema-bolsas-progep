@@ -1583,7 +1583,7 @@ def atualizar_encaminhamento(eid):
             try: datetime.strptime(inicio,"%Y-%m-%d")
             except ValueError: raise ValueError("A data de início informada é inválida.")
             pessoa=conn.execute("SELECT cpf FROM candidatos WHERE id=?",(row["candidato_id"],)).fetchone()
-            cpf_normalizado=re.sub(r"\\D","",pessoa["cpf"] if pessoa else "")
+            cpf_normalizado=re.sub(r"\D","",pessoa["cpf"] if pessoa else "")
             existente=conn.execute("""SELECT ct.id FROM contratos ct
                 JOIN candidatos cd ON cd.id=ct.candidato_id
                 WHERE REPLACE(REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/',''),' ','')=?
