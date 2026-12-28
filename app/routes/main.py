@@ -1247,7 +1247,7 @@ def pagamento_estagios():
         modalidade="ESTAGIO", mes_ref=mes_ref, registros=registros,
         total_bolsa=total_bolsa, total_transporte=total_transporte,
         total_retroativo=total_retroativo, pendentes=pendentes,
-        inicio_mes=inicio_mes, fim_mes=fim_mes,
+        inicio_mes=inicio_mes.isoformat(), fim_mes=fim_mes.isoformat(),
     )
 
 
