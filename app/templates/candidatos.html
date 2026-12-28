@@ -22,9 +22,11 @@
       <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalImportar"><i class="bi bi-upload"></i> Importar XLSX</button></div>
   </div>
 </div></div>
+{% set tipo_exclusao = 'candidato' %}{% include "_exclusao_controlada.html" %}
 <div class="card"><div class="card-header d-flex justify-content-between"><strong>{{ lista|length }} candidato(s)</strong><span class="text-muted small">{{ 'Disponíveis para encaminhamento' if situacao_sel=='disponiveis' else 'Filtro: ' ~ situacao_sel }}</span></div>
-<div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Nome / contato</th><th>CPF</th><th>Curso</th><th>Período</th><th>Rejeições</th><th style="min-width:320px">Vaga / processo seletivo de destino</th><th></th></tr></thead><tbody>
+<div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Selecionar</th><th>Nome / contato</th><th>CPF</th><th>Curso</th><th>Período</th><th>Rejeições</th><th style="min-width:320px">Vaga / processo seletivo de destino</th><th></th></tr></thead><tbody>
 {% for cd in lista %}<tr>
+<td><input class="form-check-input js-delete-record" type="checkbox" value="{{ cd.id }}" data-date="{{ cd.data_inscricao or '' }}" aria-label="Selecionar {{ cd.nome }}"></td>
 <td><strong>{{ cd.nome }}</strong><div class="small text-muted">{{ cd.email or cd.contatos or 'Contato não informado' }}</div></td>
 <td>{{ cd.cpf|cpf }}</td><td>{{ cd.curso }}</td><td>{{ cd.periodo or '—' }}</td><td><span class="badge {% if cd.total_rej %}text-bg-warning{% else %}text-bg-light{% endif %}">{{ cd.total_rej }}</span></td>
 <td>{% if cd.ultimo_status not in ['ENVIADO','EM_ANALISE','APROVADO'] %}
@@ -35,7 +37,7 @@
 {% else %}<span class="small text-muted">Nenhum processo aberto? <a href="{{ url_for('main.unidades') }}">Crie a vaga em Departamentos e vagas.</a></span>{% endif %}
 {% else %}<span class="badge text-bg-primary">Já encaminhado</span>{% endif %}</td>
 <td><a href="{{ url_for('main.editar_candidato',cid=cd.id) }}" class="btn btn-sm btn-outline-secondary" title="Editar"><i class="bi bi-pencil"></i></a></td>
-</tr>{% else %}<tr><td colspan="7" class="text-center text-muted py-4">Nenhum candidato encontrado neste filtro.</td></tr>{% endfor %}
+</tr>{% else %}<tr><td colspan="8" class="text-center text-muted py-4">Nenhum candidato encontrado neste filtro.</td></tr>{% endfor %}
 </tbody></table></div></div>
 <div class="modal fade" id="modalImportar" tabindex="-1"><div class="modal-dialog"><div class="modal-content"><form method="post" action="{{ url_for('main.importar_candidatos') }}" enctype="multipart/form-data">
 <div class="modal-header"><h5 class="modal-title">Importar planilha Google Forms</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
