@@ -211,7 +211,7 @@ def editar_estagiario_rapido(cid):
         if status_vinculo in ("CANCELADO", "DESLIGADO"):
             data_termino_raw = f.get("data_termino", "").strip()
             motivo_raw = f.get("motivo_termino", "").strip()
-            motivo_raw = re.sub(r"^(Cancelado|Desligado):\\s*", "", motivo_raw, flags=re.IGNORECASE)
+            motivo_raw = re.sub(r"^(Cancelado|Desligado):\s*", "", motivo_raw, flags=re.IGNORECASE)
             if not data_termino_raw or not motivo_raw:
                 raise ValueError("Informe a data e o motivo para cancelar ou desligar o vínculo.")
             data_termino = datetime.strptime(data_termino_raw, "%Y-%m-%d").date()
