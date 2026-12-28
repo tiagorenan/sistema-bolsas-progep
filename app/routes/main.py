@@ -1173,7 +1173,7 @@ def _dados_folha_estagios(mes_ref):
             JOIN candidatos cd ON cd.id=ct.candidato_id
             JOIN unidades u ON u.id=ct.unidade_id
             WHERE ct.modalidade='ESTAGIO'
-              AND ct.status IN ('ATIVO','ENCERRADO')
+              AND (ct.status='ATIVO' OR (ct.status='ENCERRADO' AND ct.data_termino IS NOT NULL))
               AND COALESCE(ct.motivo_termino,'') NOT LIKE 'Cancelado:%'
               AND ct.data_inicio <= ?
               AND COALESCE(ct.data_termino, ct.data_fim, '9999-12-31') >= ?
@@ -1198,8 +1198,18 @@ def _dados_folha_estagios(mes_ref):
             pendencias.append("Conta corrente não informada")
         if not item.get("processo"):
             pendencias.append("Processo não informado")
-        if float(item.get("retroativo") or 0) > 0 and not item.get("obs_retroativo"):
-            pendencias.append("Justificativa do retroativo não informada")
+        if float(item.get("retroativo") or 0) > 0:
+            pendencias.append("Retroativo sem competência própria cadastrada; validar para evitar repetição")
+            if not item.get("obs_retroativo"):
+                pendencias.append("Justificativa do retroativo não informada")
+        try:
+            data_inicio_vinculo = datetime.strptime(item.get("data_inicio"), "%Y-%m-%d").date()
+            data_fim_vinculo_raw = item.get("data_termino") or item.get("data_fim")
+            data_fim_vinculo = datetime.strptime(data_fim_vinculo_raw, "%Y-%m-%d").date() if data_fim_vinculo_raw else None
+            if data_inicio_vinculo > inicio_mes or (data_fim_vinculo and data_fim_vinculo < fim_mes):
+                pendencias.append("Vigência parcial na competência; conferir proporcionalidade")
+        except (TypeError, ValueError):
+            pendencias.append("Datas do vínculo precisam de conferência")
         item["pendencias"] = pendencias
         registros.append(item)
 
