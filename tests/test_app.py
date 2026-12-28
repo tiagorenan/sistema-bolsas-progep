@@ -1833,8 +1833,16 @@ def test_contract_list_edit_opens_full_contract_editor_for_both_roles(tmp_path, 
     assert b"getOrCreateInstance" in estagio.data
     assert b'name="prazo_maximo_meses"' in estagio.data
 
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,status,valor_bolsa)
+           VALUES (2,1,'BOLSA','2026-02-01','ATIVO',1000)"""
+    )
+    conn.commit()
+    bolsa_id = conn.execute("SELECT MAX(id) AS id FROM contratos").fetchone()["id"]
+    conn.close()
     with client.session_transaction() as sess:
         sess["role"] = "BOLSA"
-    bolsa = client.get("/contratos/2?editar=1")
+    bolsa = client.get(f"/contratos/{bolsa_id}?editar=1")
     assert bolsa.status_code == 200
     assert b"Editar dados do contrato" in bolsa.data
