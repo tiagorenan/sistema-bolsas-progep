@@ -70,8 +70,9 @@ def dashboard():
     processos_abertos = c.execute("""
         SELECT u.id, u.centro, u.nome,
           (SELECT COUNT(*) FROM encaminhamentos e
-             WHERE e.unidade_id=u.id AND e.modalidade=?
-               AND e.status IN ('ENVIADO','EM_ANALISE')) AS pendentes,
+             WHERE e.unidade_id=u.id AND e.modalidade=? AND e.status='ENVIADO') AS pre_encaminhados,
+          (SELECT COUNT(*) FROM encaminhamentos e
+             WHERE e.unidade_id=u.id AND e.modalidade=? AND e.status='EM_ANALISE') AS aguardando,
           (SELECT COUNT(*) FROM vagas v
              WHERE v.unidade_id=u.id AND v.modalidade=? AND v.status='ABERTA') AS vagas_abertas
         FROM unidades u
@@ -81,7 +82,7 @@ def dashboard():
            OR EXISTS (SELECT 1 FROM vagas v
                       WHERE v.unidade_id=u.id AND v.modalidade=? AND v.status='ABERTA')
         ORDER BY u.centro,u.nome
-    """, (modalidade, modalidade, modalidade, modalidade)).fetchall()
+    """, (modalidade, modalidade, modalidade, modalidade, modalidade)).fetchall()
     mostrar_todos_centros = request.args.get("todos") == "1"
     ocupacao = c.execute("""
         SELECT u.centro,
@@ -1681,7 +1682,8 @@ def encaminhamentos():
         GROUP BY u.id,u.centro,u.nome,u.responsavel_nome,u.responsavel_email
         HAVING COUNT(CASE WHEN {status_condition} THEN 1 END)>0
         ORDER BY u.centro,u.nome""",
-        ([modalidade] + ([status_filtro] if status_filtro in ("ENVIADO", "EM_ANALISE") else [])
+        (([status_filtro] if status_filtro in ("ENVIADO", "EM_ANALISE") else [])
+         + [modalidade]
          + ([unidade_filtro] if unidade_filtro else [])
          + ([status_filtro] if status_filtro in ("ENVIADO", "EM_ANALISE") else []))).fetchall()
     cards=[]
@@ -1717,7 +1719,7 @@ def encaminhamentos():
             vagas_sql += " AND u.id=?"; vagas_params.append(unidade_filtro)
         vagas_abertas = conn.execute(vagas_sql + " ORDER BY u.centro,u.nome,v.id", vagas_params).fetchall()
     conn.close()
-    if status_filtro == "VAGA_ABERTA":
+    if status_filtro not in ("", "ENVIADO", "EM_ANALISE"):
         cards = []
     return render_template("encaminhamentos.html",departamentos=cards,historico=historico,
                            modalidade=modalidade,vagas_abertas=vagas_abertas,
