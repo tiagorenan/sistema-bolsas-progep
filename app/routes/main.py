@@ -1625,8 +1625,8 @@ def encaminhamentos():
         FROM encaminhamentos WHERE modalidade=? GROUP BY unidade_id) ep ON ep.unidade_id=u.id
       LEFT JOIN (SELECT unidade_id,COUNT(*) AS vagas_abertas FROM vagas WHERE modalidade=?
         AND status IN ('ABERTA','EM_SELECAO') GROUP BY unidade_id) vg ON vg.unidade_id=u.id
-      WHERE (? IS NULL OR u.id=?) ORDER BY u.centro,u.nome""",
-      (modalidade,modalidade,unidade_filtro,unidade_filtro)).fetchall()
+      WHERE 1=1""" + (" AND u.id=?" if unidade_filtro else "") + " ORDER BY u.centro,u.nome",
+      (modalidade,modalidade,unidade_filtro) if unidade_filtro else (modalidade,modalidade)).fetchall()
     cards=[]
     for dpt in departamentos:
         if status_filtro=="ENVIADO" and not dpt["pre_encaminhados"]: continue
