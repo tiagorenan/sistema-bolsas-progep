@@ -27,6 +27,7 @@
   <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
     <form method="post" action="{{ url_for('main.excluir_registros') }}" id="formExclusaoControlada">
       <input type="hidden" name="tipo" value="{{ tipo_exclusao }}">
+      <input type="hidden" name="modalidade" value="{{ modalidade }}">
       <div class="modal-header bg-danger text-white">
         <h5 class="modal-title" id="tituloModalExclusao"><i class="bi bi-shield-lock me-2"></i>Confirmar exclusão permanente</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
