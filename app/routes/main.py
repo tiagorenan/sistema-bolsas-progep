@@ -621,7 +621,7 @@ def detalhe_contrato(cid):
     except (TypeError, ValueError):
         pode_prorrogar = False
         limite_maximo_iso = ""
-    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, unidades=unidades, prazo=prazo,
+    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, unidades=unidades, abrir_edicao=request.args.get("editar") == "1", prazo=prazo,
                            regra=regra, pode_prorrogar=pode_prorrogar, limite_maximo_iso=limite_maximo_iso)
 
 
@@ -1249,6 +1249,59 @@ def pagamento_estagios():
         total_retroativo=total_retroativo, pendentes=pendentes,
         inicio_mes=inicio_mes.isoformat(), fim_mes=fim_mes.isoformat(),
     )
+
+
+@main_bp.route("/pagamento/estagios/salvar", methods=["POST"])
+def salvar_dados_folha_estagios():
+    if session.get("role") != "ESTAGIO":
+        abort(403)
+    mes_ref = request.form.get("mes", "")
+    try:
+        registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
+        elegiveis = {int(item["id"]) for item in registros}
+        campos_texto = {"banco", "agencia", "conta", "obs_retroativo", "processo"}
+        campos_valor = {"valor_bolsa", "aux_transporte", "retroativo"}
+        conn = get_conn()
+        try:
+            alterados = 0
+            for chave, valor in request.form.items():
+                if not chave.startswith("registro_") or "__" not in chave:
+                    continue
+                identificador, campo = chave[len("registro_"):].split("__", 1)
+                if not identificador.isdigit() or int(identificador) not in elegiveis:
+                    continue
+                if campo not in campos_texto | campos_valor:
+                    continue
+                if campo in campos_valor:
+                    bruto = (valor or "").strip()
+                    if bruto:
+                        try:
+                            convertido = float(bruto.replace(",", "."))
+                        except ValueError:
+                            raise ValueError("Informe valores monetários válidos.")
+                        if not (0 <= convertido < float("inf")):
+                            raise ValueError("Informe valores monetários finitos e não negativos.")
+                    else:
+                        convertido = None if campo == "aux_transporte" else 0
+                else:
+                    convertido = (valor or "").strip() or None
+                conn.execute(
+                    f"UPDATE contratos SET {campo}=? WHERE id=? AND modalidade='ESTAGIO'",
+                    (convertido, int(identificador)),
+                )
+                alterados += 1
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        flash(f"Alterações salvas com sucesso. {alterados} campo(s) atualizado(s); a prévia foi recalculada.", "success")
+    except ValueError as exc:
+        flash(str(exc), "danger")
+    except Exception:
+        flash("Não foi possível salvar os dados da folha. Nenhuma alteração parcial foi mantida.", "danger")
+    return redirect(url_for("main.pagamento_estagios", mes=mes_ref))
 
 
 @main_bp.route("/pagamento/estagios/exportar", methods=["POST"])
