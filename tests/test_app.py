@@ -1299,3 +1299,40 @@ def test_estagio_sidebar_does_not_show_duplicate_active_contracts_link(tmp_path,
     assert page.status_code == 200
     assert "Estagiários".encode() in page.data
     assert "Estagiários ativos".encode() not in page.data
+
+
+def test_department_approval_cannot_create_second_active_contract_for_same_cpf(tmp_path, monkeypatch):
+    from datetime import date
+
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
+           VALUES ('Mesmo CPF outro curso','111.111.111-11','Engenharia','ESTAGIO','2026-12-01')"""
+    )
+    conn.execute(
+        """INSERT INTO encaminhamentos
+           (candidato_id,unidade_id,modalidade,status,data_envio)
+           VALUES (3,1,'ESTAGIO','EM_ANALISE',?)""",
+        (date.today().isoformat(),),
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    response = client.post("/encaminhamentos/1/status", data={
+        "status": "APROVADO", "data_inicio": date.today().isoformat(),
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert "Este CPF já possui um vínculo ativo".encode() in response.data
+    conn = models.get_conn()
+    count = conn.execute(
+        """SELECT COUNT(*) FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+           WHERE REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/','')='11111111111'
+             AND ct.modalidade='ESTAGIO' AND ct.status='ATIVO'"""
+    ).fetchone()[0]
+    conn.close()
+    assert count == 1
