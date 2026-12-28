@@ -22,6 +22,7 @@
             <option value="prorrogado" {% if prazo_sel=='prorrogado' %}selected{% endif %}>Prorrogado</option>
           </select>
           <input type="text" name="cpf" class="form-control form-control-sm" placeholder="Buscar por CPF..." value="{{ cpf_sel or '' }}" inputmode="numeric" maxlength="14" autocomplete="off" aria-label="Buscar por CPF">
+          <select name="centro" class="form-select form-select-sm" aria-label="Filtrar por centro"><option value="">Todos os centros</option>{% for centro in centros %}<option value="{{ centro }}" {% if centro==centro_sel %}selected{% endif %}>{{ centro }}</option>{% endfor %}</select>
         {% else %}
           <select name="status" class="form-select form-select-sm">
             <option value="">Todos</option>
@@ -49,7 +50,7 @@
 <div class="card">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span>{{ lista|length }} vínculo(s)</span>
-    {% if prazo_sel and prazo_sel != 'todos' %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.contratos', modalidade=modalidade) }}">Remover filtro</a>{% endif %}
+    {% if (prazo_sel and prazo_sel != 'todos') or centro_sel or cpf_sel %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.contratos', modalidade=modalidade) }}">Remover filtros</a>{% endif %}
   </div>
   <div class="table-responsive">
     <table class="table table-hover mb-0">
