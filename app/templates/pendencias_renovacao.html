@@ -2,7 +2,7 @@
 {% block title %}Pendências de Renovação – SUGEB{% endblock %}
 {% block page_title %}Pendências de Renovação{% endblock %}
 {% block content %}
-<div class="page-intro"><h2>Pendências de Renovação</h2><p>Somente contratos ativos dentro dos 30 dias anteriores ou posteriores ao marco de 12 ou 24 meses, sem confirmação registrada pelo centro.</p></div>
+<div class="page-intro"><h2>Pendências de Renovação</h2><p>Somente contratos ativos dentro das janelas de alerta configuradas, sem confirmação registrada pelo centro.</p></div>
 <div class="alert alert-info py-2"><strong>Fluxo:</strong> abra a mensagem, envie pelo seu e-mail e depois registre o envio. O contador só avança quando você confirmar o registro.</div>
 <div class="card"><div class="card-header d-flex justify-content-between"><strong>Contratos que exigem retorno do centro</strong><span class="badge text-bg-primary">{{ pendencias|length }} pendência(s)</span></div>
 <div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Estagiário / CPF</th><th>Centro / Unidade</th><th>Tipo de pendência</th><th>Data limite</th><th>Status do aviso</th><th>Ação de envio</th><th>Retorno do centro</th></tr></thead><tbody>
@@ -10,8 +10,8 @@
 <tr>
 <td><strong>{{ p.nome }}</strong><br><small>{{ p.cpf }}</small><br><small>Processo: {{ p.processo or '—' }}</small></td>
 <td><strong>{{ p.centro }}</strong><br>{{ p.unidade }}<br><small>{{ p.email_unidade or 'E-mail não cadastrado' }}</small></td>
-<td>{% if p.tipo_pendencia=='12' %}<span class="badge text-bg-warning">Renovação (12 meses)</span>{% else %}<span class="badge text-bg-danger">Encerramento (24 meses)</span>{% endif %}</td>
-<td><strong>{{ p.data_limite_pendencia|fmt_date }}</strong><br>{% if p.dias_pendencia < 0 %}<span class="badge text-bg-danger">Vencido</span><br><small class="text-danger">{{ -p.dias_pendencia }} dia(s) de atraso</small>{% elif p.tipo_pendencia=='24' %}<span class="badge" style="background:#f97316">Laranja · Limite próximo</span><br><small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% else %}<span class="badge text-bg-warning">Amarelo · Renovação próxima</span><br><small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% endif %}</td>
+<td>{% if p.tipo_pendencia=='12' %}<span class="badge text-bg-warning">Renovação ({{ p.meses_pendencia }} meses)</span>{% else %}<span class="badge text-bg-danger">Encerramento ({{ p.meses_pendencia }} meses)</span>{% endif %}</td>
+<td><strong>{{ p.data_limite_pendencia|fmt_date }}</strong><br>{% if p.dias_pendencia < 0 %}<span class="badge text-bg-danger">Vencido</span><br><small class="text-danger">{{ -p.dias_pendencia }} dia(s) de atraso</small>{% elif p.tipo_pendencia=='24' %}<span class="badge" style="background:#f97316">Laranja · Limite próximo</span><br><small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% else %}<span class="badge text-bg-warning">Amarelo · Renovação próxima</span><br><small>Faltam {{ p.dias_pendencia }} dia(s)</small>{% endif %}{% if p.alerta_critico %}<br><span class="badge text-bg-danger mt-1">Alerta crítico · 2º prazo</span>{% endif %}</td>
 <td>{% if p.quantidade_avisos==0 %}<span class="badge text-bg-secondary">Nenhum</span>{% else %}<span class="badge text-bg-primary">{{ p.status_aviso }}</span><br><small>{{ p.ultimo_envio_em or '' }}</small>{% endif %}</td>
 <td style="min-width:230px">
 {% if p.pode_enviar %}

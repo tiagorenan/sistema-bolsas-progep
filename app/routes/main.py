@@ -3,7 +3,7 @@ import os, re, openpyxl
 from datetime import datetime, date, date
 
 # Importações dos módulos auxiliares
-from ..models.models import (get_conn, calcular_alertas, calcular_prazos, _adicionar_meses, cpf_ativo_em_outro_setor, vagas_disponiveis)
+from ..models.models import (get_conn, calcular_alertas, calcular_prazos, obter_regra_prazo, _adicionar_meses, cpf_ativo_em_outro_setor, vagas_disponiveis)
 from ..utils.exports_module import (gerar_planilha_pagamento_estagios, gerar_planilha_pagamento_bolsas,
                             gerar_declaracao_vinculo, gerar_declaracao_orientador)
 
@@ -174,6 +174,254 @@ def novo_candidato():
 
 
 # --- CONTRATOS ---
+
+@main_bp.route("/contratos/<int:cid>/editar-estagiario", methods=["POST"])
+def editar_estagiario_rapido(cid):
+    if session.get("role") != "ESTAGIO":
+        abort(403)
+    f = request.form
+    conn = get_conn()
+    try:
+        ct = conn.execute("""
+            SELECT ct.*, cd.id AS pessoa_id
+            FROM contratos ct JOIN candidatos cd ON cd.id=ct.candidato_id
+            WHERE ct.id=? AND ct.modalidade='ESTAGIO'
+        """, (cid,)).fetchone()
+        if not ct:
+            abort(404)
+        inicio = datetime.strptime(f.get("data_inicio", ""), "%Y-%m-%d").date()
+        status_vinculo = f.get("status_vinculo", "ATIVO")
+        if status_vinculo not in ("ATIVO", "PRORROGADO", "CANCELADO", "DESLIGADO"):
+            raise ValueError("Selecione um status de vínculo válido.")
+        regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(ct))
+        inicial = int(regra["vigencia_inicial_meses"])
+        prorrogacao = int(regra["prorrogacao_meses"])
+        maximo = int(regra["limite_maximo_meses"])
+        limite_inicial = _adicionar_meses(inicio, inicial)
+        limite_maximo = _adicionar_meses(inicio, maximo)
+        renovado = status_vinculo == "PRORROGADO"
+        data_fim = limite_inicial
+        if renovado:
+            if maximo <= inicial:
+                raise ValueError("A regra atual não permite período adicional de prorrogação.")
+            data_fim = min(_adicionar_meses(limite_inicial, prorrogacao), limite_maximo)
+        data_termino = None
+        motivo_termino = None
+        status_db = "ATIVO"
+        if status_vinculo in ("CANCELADO", "DESLIGADO"):
+            data_termino_raw = f.get("data_termino", "").strip()
+            motivo_raw = f.get("motivo_termino", "").strip()
+            motivo_raw = re.sub(r"^(Cancelado|Desligado):\s*", "", motivo_raw, flags=re.IGNORECASE)
+            if not data_termino_raw or not motivo_raw:
+                raise ValueError("Informe a data e o motivo para cancelar ou desligar o vínculo.")
+            data_termino = datetime.strptime(data_termino_raw, "%Y-%m-%d").date()
+            if data_termino < inicio:
+                raise ValueError("A data de término não pode ser anterior à data de início.")
+            motivo_termino = ("Cancelado: " if status_vinculo == "CANCELADO" else "Desligado: ") + motivo_raw
+            status_db = "ENCERRADO"
+        conn.execute("""
+            UPDATE contratos SET data_inicio=?, data_fim=?, renovacao=?, status=?,
+                data_termino=?, motivo_termino=?, unidade_id=?, valor_bolsa=?, aux_transporte=?
+            WHERE id=? AND modalidade='ESTAGIO'
+        """, (inicio.isoformat(), data_fim.isoformat(), "SIM" if renovado else "NAO",
+              status_db, data_termino.isoformat() if data_termino else None, motivo_termino,
+              int(f.get("unidade_id") or 0), float(f.get("valor_bolsa") or 0),
+              float(f.get("aux_transporte") or 0), cid))
+        conn.execute("UPDATE candidatos SET curso=? WHERE id=?",
+                     (f.get("curso", "").strip() or "Não informado", ct["pessoa_id"]))
+        if status_db == "ENCERRADO":
+            # A contagem de vagas disponíveis considera somente vínculos ATIVOS.
+            # Reabre também uma vaga marcada como ocupada, quando houver registro operacional.
+            vaga = conn.execute("""
+                SELECT id FROM vagas WHERE unidade_id=? AND modalidade='ESTAGIO'
+                  AND status='OCUPADA' ORDER BY id DESC LIMIT 1
+            """, (int(f.get("unidade_id") or 0),)).fetchone()
+            if vaga:
+                conn.execute("UPDATE vagas SET status='ABERTA' WHERE id=?", (vaga["id"],))
+        conn.commit()
+        if status_vinculo == "CANCELADO":
+            flash("Vínculo cancelado e movido para Contratos encerrados. A capacidade da unidade foi liberada.", "success")
+        elif status_vinculo == "DESLIGADO":
+            flash("Estagiário desligado e movido para Contratos encerrados. A capacidade da unidade foi liberada.", "success")
+        else:
+            flash("Dados do estagiário atualizados. Os prazos foram recalculados conforme as regras configuradas.", "success")
+    except ValueError as exc:
+        conn.rollback()
+        flash(str(exc), "danger")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível atualizar o vínculo. Confira os dados informados.", "danger")
+    finally:
+        conn.close()
+    if f.get("status_vinculo") in ("CANCELADO", "DESLIGADO"):
+        return redirect(url_for("main.contratos_encerrados"))
+    return redirect(url_for("main.contratos", modalidade="ESTAGIO", status="ATIVO"))
+
+
+@main_bp.route("/contratos/importar", methods=["POST"])
+def importar_contratos_legados():
+    import unicodedata
+    from datetime import datetime, date
+    modalidade = _modalidade_operacional()
+    destino = request.form.get("destino", "ATIVO")
+    if destino not in ("ATIVO", "ENCERRADO"):
+        abort(400)
+    uploaded = request.files.get("arquivo")
+    if not uploaded or not uploaded.filename or not uploaded.filename.lower().endswith(".xlsx"):
+        flash("Selecione uma planilha no formato .xlsx.", "danger")
+        return redirect(url_for("main.contratos_encerrados" if destino == "ENCERRADO" else "main.contratos"))
+    def norm(value):
+        value = unicodedata.normalize("NFKD", str(value or ""))
+        value = "".join(ch for ch in value if not unicodedata.combining(ch))
+        return "".join(ch for ch in value.lower() if ch.isalnum())
+    aliases = {
+        "nome": {"nome", "nomecompleto", "nomedoestagiario", "nomedoestudante", "estagiario", "bolsista"},
+        "cpf": {"cpf", "numerodocpf"},
+        "curso": {"curso", "cursodegraduacao", "graduacao"},
+        "centro": {"centro", "centroorgao", "orgao", "centroacademico"},
+        "unidade": {"unidade", "departamento", "setor", "departamentounidade", "unidadeadministrativa"},
+        "data_inicio": {"datainicio", "inicio", "iniciovigencia", "datadeinicio", "inicioestagio"},
+        "data_fim": {"datafim", "fimvigencia", "vigenciafinal", "datatermino", "datadefim"},
+        "data_termino": {"datatermino", "datadetermino", "datadesligamento", "datafimvinculo", "datadeencerramento", "encerramento"},
+        "motivo": {"motivotermino", "motivodotermino", "motivodesligamento", "motivoencerramento", "motivo"},
+        "valor_bolsa": {"bolsa", "valorbolsa", "valor", "valordabolsa"},
+        "aux_transporte": {"auxiliotransporte", "auxtransporte", "transporte", "valorauxiliotransporte"},
+        "banco": {"banco"}, "agencia": {"agencia"}, "conta": {"conta", "contacorrente"},
+        "retroativo": {"retroativo"}, "obs_retroativo": {"obsretroativo", "observacaoretroativo"},
+        "processo": {"processo", "processoadmissional", "numeroprocesso"},
+        "email": {"email", "enderecoemail"}, "contatos": {"contato", "telefone", "celular", "whatsapp"},
+        "prorrogado": {"prorrogado", "renovacao", "aditivo"},
+    }
+    field_aliases = {norm(a): field for field, names in aliases.items() for a in names}
+    def cell(value):
+        if value is None:
+            return ""
+        if isinstance(value, (datetime, date)):
+            return value.strftime("%Y-%m-%d")
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value).strip()
+    def parse_date(value):
+        if not value:
+            return None
+        if isinstance(value, (datetime, date)):
+            return value.date() if isinstance(value, datetime) else value
+        raw = str(value).strip()
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return datetime.strptime(raw[:19], fmt).date()
+            except ValueError:
+                pass
+        return None
+    def parse_money(value):
+        if value in (None, ""):
+            return 0.0
+        if isinstance(value, (int, float)):
+            return float(value)
+        raw = re.sub(r"[^0-9,.-]", "", str(value))
+        if "," in raw:
+            raw = raw.replace(".", "").replace(",", ".")
+        try:
+            return float(raw or 0)
+        except ValueError:
+            return 0.0
+    try:
+        workbook = openpyxl.load_workbook(uploaded, read_only=True, data_only=True)
+        sheet = workbook["Plan1"] if modalidade == "ESTAGIO" and "Plan1" in workbook.sheetnames else workbook.active
+        matrix = list(sheet.iter_rows(values_only=True))
+        header_index = None
+        headers = []
+        for idx, row in enumerate(matrix[:15]):
+            mapped_headers = [field_aliases.get(norm(value)) for value in row]
+            if "cpf" in mapped_headers and "nome" in mapped_headers and "data_inicio" in mapped_headers:
+                header_index = idx
+                headers = mapped_headers
+                break
+        if header_index is None:
+            raise ValueError("Não encontrei cabeçalho com Nome, CPF e Data de início. Confira a aba e o cabeçalho da planilha.")
+        conn = get_conn()
+        inseridos = duplicados = invalidos = 0
+        try:
+            regra = obter_regra_prazo(modalidade, conn=conn)
+            for row in matrix[header_index + 1:]:
+                mapped = {field: cell(value) for field, value in zip(headers, row) if field}
+                nome = mapped.get("nome", "").strip()
+                cpf = re.sub(r"\D", "", mapped.get("cpf", ""))
+                if cpf and len(cpf) < 11:
+                    cpf = cpf.zfill(11)
+                inicio = parse_date(mapped.get("data_inicio"))
+                centro = mapped.get("centro", "").strip().upper()
+                unidade_nome = mapped.get("unidade", "").strip()
+                curso = mapped.get("curso", "").strip() or "Não informado"
+                if not nome or len(cpf) != 11 or not inicio or not centro or not unidade_nome:
+                    invalidos += 1
+                    continue
+                termino = parse_date(mapped.get("data_termino")) or (parse_date(mapped.get("data_fim")) if destino == "ENCERRADO" else None)
+                if destino == "ENCERRADO" and not termino:
+                    invalidos += 1
+                    continue
+                conn.execute("""
+                    INSERT INTO unidades (centro,nome,teto_estagios,teto_bolsas)
+                    VALUES (?,?,0,0) ON CONFLICT(centro,nome) DO NOTHING
+                """, (centro, unidade_nome))
+                unidade = conn.execute("SELECT id FROM unidades WHERE centro=? AND nome=?", (centro, unidade_nome)).fetchone()
+                candidato = conn.execute("""
+                    SELECT * FROM candidatos WHERE cpf=? AND modalidade=?
+                    ORDER BY CASE WHEN curso=? THEN 0 ELSE 1 END,id LIMIT 1
+                """, (cpf, modalidade, curso)).fetchone()
+                if candidato:
+                    candidato_id = candidato["id"]
+                    conn.execute("UPDATE candidatos SET nome=?,curso=?,email=COALESCE(?,email),contatos=COALESCE(?,contatos) WHERE id=?",
+                                 (nome, curso, mapped.get("email") or None, mapped.get("contatos") or None, candidato_id))
+                else:
+                    cur = conn.execute("""
+                        INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao,email,contatos)
+                        VALUES (?,?,?,?,?,?,?) RETURNING id
+                    """, (nome, cpf, curso, modalidade, inicio.isoformat(), mapped.get("email") or None, mapped.get("contatos") or None))
+                    candidato_id = cur.fetchone()["id"]
+                exists = conn.execute("""
+                    SELECT id FROM contratos WHERE candidato_id=? AND modalidade=? AND data_inicio=?
+                """, (candidato_id, modalidade, inicio.isoformat())).fetchone()
+                if exists:
+                    duplicados += 1
+                    continue
+                limite_inicial = _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
+                limite_maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
+                fim_planilha = parse_date(mapped.get("data_fim"))
+                prorrogado = norm(mapped.get("prorrogado")) in ("sim","yes","true","prorrogado") or bool(fim_planilha and fim_planilha > limite_inicial)
+                fim = fim_planilha or (limite_maximo if prorrogado else limite_inicial)
+                if fim > limite_maximo:
+                    invalidos += 1
+                    continue
+                status_db = "ENCERRADO" if destino == "ENCERRADO" else "ATIVO"
+                fim_real = termino if destino == "ENCERRADO" else fim
+                motivo = mapped.get("motivo") or ("Histórico importado" if destino == "ENCERRADO" else None)
+                conn.execute("""
+                    INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,data_fim,data_termino,
+                        motivo_termino,status,valor_bolsa,aux_transporte,banco,agencia,conta,retroativo,obs_retroativo,processo,renovacao)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """, (candidato_id, unidade["id"], modalidade, inicio.isoformat(), fim.isoformat(),
+                      fim_real.isoformat() if destino == "ENCERRADO" else None, motivo, status_db,
+                      parse_money(mapped.get("valor_bolsa")), parse_money(mapped.get("aux_transporte")),
+                      mapped.get("banco") or None, mapped.get("agencia") or None, mapped.get("conta") or None,
+                      parse_money(mapped.get("retroativo")), mapped.get("obs_retroativo") or None,
+                      mapped.get("processo") or None, "SIM" if prorrogado else "NAO"))
+                inseridos += 1
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        flash(f"Importação concluída: {inseridos} contrato(s) incluído(s), {duplicados} duplicado(s) ignorado(s) e {invalidos} linha(s) inválida(s).", "success" if inseridos or not invalidos else "warning")
+        workbook.close()
+    except ValueError as exc:
+        flash(str(exc), "danger")
+    except Exception:
+        flash("Não foi possível ler a planilha. Confira se o arquivo é .xlsx e se os dados estão organizados em colunas.", "danger")
+    return redirect(url_for("main.contratos_encerrados" if destino == "ENCERRADO" else "main.contratos", modalidade=modalidade) if destino == "ATIVO" else url_for("main.contratos_encerrados"))
+
+
 @main_bp.route("/contratos")
 def contratos():
     conn = get_conn()
@@ -194,6 +442,7 @@ def contratos():
         q += " AND cd.nome LIKE ?"
         params.append(f"%{nome}%")
     registros = conn.execute(q + " ORDER BY cd.nome", params).fetchall()
+    unidades_edicao = conn.execute("SELECT id,centro,nome FROM unidades ORDER BY centro,nome").fetchall() if modalidade == "ESTAGIO" else []
     conn.close()
     prazos_por_id = {item["id"]: item for item in calcular_prazos(modalidade)}
     lista = []
@@ -214,7 +463,7 @@ def contratos():
         if prazo_filtro in categorias_prazo and item.get("cor_prazo") not in categorias_prazo[prazo_filtro]:
             continue
         lista.append(item)
-    return render_template("contratos.html", lista=lista, modalidade=modalidade,
+    return render_template("contratos.html", lista=lista, modalidade=modalidade, unidades=unidades_edicao,
                            status_sel=status, nome_sel=nome, prazo_sel=prazo_filtro)
 
 @main_bp.route("/contratos/<int:cid>")
@@ -235,45 +484,137 @@ def detalhe_contrato(cid):
     frequencias = conn.execute(
         "SELECT * FROM frequencias WHERE contrato_id=? ORDER BY mes_ref DESC", (cid,)
     ).fetchall()
+    unidades = conn.execute("SELECT id,centro,nome FROM unidades ORDER BY centro,nome").fetchall()
     conn.close()
     prazo = next((item for item in calcular_prazos(modalidade) if item["id"] == cid), None)
-    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, prazo=prazo)
+    regra = obter_regra_prazo(modalidade, contrato=dict(ct))
+    try:
+        inicio = datetime.strptime(ct["data_inicio"], "%Y-%m-%d").date()
+        maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
+        limite_etapa = maximo if (ct["renovacao"] or "NAO").upper() == "SIM" else _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
+        informado = datetime.strptime(ct["data_fim"], "%Y-%m-%d").date() if ct["data_fim"] else limite_etapa
+        atual = min(informado, limite_etapa)
+        pode_prorrogar = ct["status"] == "ATIVO" and atual < maximo
+        limite_maximo_iso = maximo.isoformat()
+    except (TypeError, ValueError):
+        pode_prorrogar = False
+        limite_maximo_iso = ""
+    return render_template("contrato_detalhe.html", ct=ct, frequencias=frequencias, unidades=unidades, prazo=prazo,
+                           regra=regra, pode_prorrogar=pode_prorrogar, limite_maximo_iso=limite_maximo_iso)
+
+
+@main_bp.route("/contratos/<int:cid>/editar", methods=["POST"])
+def editar_contrato(cid):
+    modalidade = session.get("role")
+    if modalidade not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    f = request.form
+    conn = get_conn()
+    try:
+        contrato = conn.execute("SELECT id,candidato_id,data_inicio,data_fim,renovacao FROM contratos WHERE id=? AND modalidade=?", (cid, modalidade)).fetchone()
+        if not contrato:
+            abort(404)
+        inicio = datetime.strptime(f.get("data_inicio", ""), "%Y-%m-%d").date()
+        unidade_id = int(f.get("unidade_id") or 0)
+        unidade = conn.execute("SELECT id FROM unidades WHERE id=?", (unidade_id,)).fetchone()
+        if not unidade:
+            raise ValueError("Selecione uma Unidade/Centro válido.")
+        regra = obter_regra_prazo(modalidade, conn=conn)
+        overrides = {}
+        for field, rule_key in (("prazo_inicial_meses","vigencia_inicial_meses"),("prazo_prorrogacao_meses","prorrogacao_meses"),("prazo_maximo_meses","limite_maximo_meses"),("alerta_dias_1","alerta_dias_1"),("alerta_dias_2","alerta_dias_2")):
+            raw = f.get(field, "").strip()
+            overrides[field] = int(raw) if raw else None
+        inicial = overrides["prazo_inicial_meses"] or int(regra["vigencia_inicial_meses"])
+        prorrogacao = overrides["prazo_prorrogacao_meses"] or int(regra["prorrogacao_meses"])
+        maximo = overrides["prazo_maximo_meses"] or int(regra["limite_maximo_meses"])
+        alerta_1 = overrides["alerta_dias_1"] if overrides["alerta_dias_1"] is not None else int(regra["alerta_dias_1"])
+        alerta_2 = overrides["alerta_dias_2"] if overrides["alerta_dias_2"] is not None else int(regra["alerta_dias_2"])
+        if inicial < 1 or prorrogacao < 1 or maximo < inicial or alerta_1 < 0 or alerta_2 < 0 or alerta_2 > alerta_1:
+            raise ValueError("A regra excepcional deve ter vigência inicial positiva e limite máximo igual ou superior.")
+        data_fim_form = f.get("data_fim", "").strip()
+        data_inicio_anterior = datetime.strptime(contrato["data_inicio"], "%Y-%m-%d").date()
+        if inicio != data_inicio_anterior and (not data_fim_form or data_fim_form == (contrato["data_fim"] or "")):
+            fim_calculado = _adicionar_meses(inicio, inicial)
+            if (contrato["renovacao"] or "NAO").upper() == "SIM":
+                fim_calculado = min(_adicionar_meses(fim_calculado, prorrogacao), _adicionar_meses(inicio, maximo))
+            data_fim = fim_calculado.isoformat()
+        else:
+            data_fim = data_fim_form or _adicionar_meses(inicio, inicial).isoformat()
+        fim = datetime.strptime(data_fim, "%Y-%m-%d").date()
+        if fim > _adicionar_meses(inicio, maximo):
+            raise ValueError("A data final ultrapassa o limite máximo calculado para este contrato.")
+        conn.execute("""
+            UPDATE contratos SET data_inicio=?, unidade_id=?, data_fim=?, valor_bolsa=?, aux_transporte=?,
+                retroativo=?, banco=?, agencia=?, conta=?, processo=?, obs_retroativo=?, observacoes=?,
+                prazo_inicial_meses=?, prazo_prorrogacao_meses=?, prazo_maximo_meses=?, alerta_dias_1=?, alerta_dias_2=?
+            WHERE id=? AND modalidade=?
+        """, (inicio.isoformat(), unidade_id, fim.isoformat(), f.get("valor_bolsa") or 0,
+              f.get("aux_transporte") or 0, f.get("retroativo") or 0, f.get("banco") or None,
+              f.get("agencia") or None, f.get("conta") or None, f.get("processo") or None,
+              f.get("obs_retroativo") or None, f.get("observacoes") or None,
+              overrides["prazo_inicial_meses"], overrides["prazo_prorrogacao_meses"],
+              overrides["prazo_maximo_meses"], overrides["alerta_dias_1"], overrides["alerta_dias_2"],
+              cid, modalidade))
+        conn.execute("UPDATE candidatos SET email=?,contatos=? WHERE id=?",
+                     (f.get("email") or None, f.get("contatos") or None, contrato["candidato_id"]))
+        conn.commit()
+        flash("Dados do contrato atualizados. Os limites inicial e máximo foram recalculados a partir da nova data de início.", "success")
+    except ValueError as exc:
+        conn.rollback()
+        flash(str(exc), "danger")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível atualizar o contrato. Confira os campos e tente novamente.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.detalhe_contrato", cid=cid))
 
 
 @main_bp.route("/contratos/<int:cid>/prorrogar", methods=["POST"])
 def prorrogar_contrato(cid):
     modalidade = session.get("role", "ESTAGIO")
+    if modalidade not in ("ESTAGIO", "BOLSA"):
+        abort(403)
     conn = get_conn()
-    contrato = conn.execute(
-        "SELECT id, data_inicio, status FROM contratos WHERE id=? AND modalidade=?",
-        (cid, modalidade)
-    ).fetchone()
+    contrato = conn.execute("SELECT * FROM contratos WHERE id=? AND modalidade=?", (cid, modalidade)).fetchone()
     if not contrato or contrato["status"] != "ATIVO":
         conn.close()
         abort(404)
     try:
         inicio = datetime.strptime(contrato["data_inicio"], "%Y-%m-%d").date()
-        novo_fim = datetime.strptime(request.form.get("data_fim", ""), "%Y-%m-%d").date()
-        limite_maximo = _adicionar_meses(inicio, 24)
-        if novo_fim <= date.today():
-            raise ValueError("A nova data final precisa ser futura.")
-        if novo_fim > limite_maximo:
-            raise ValueError("A prorrogação não pode ultrapassar 24 meses desde o início.")
+        regra = obter_regra_prazo(modalidade, conn=conn, contrato=dict(contrato))
+        limite_maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
+        limite_inicial = _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
+        limite_etapa = limite_maximo if (contrato["renovacao"] or "NAO").upper() == "SIM" else limite_inicial
+        informado = datetime.strptime(contrato["data_fim"], "%Y-%m-%d").date() if contrato["data_fim"] else limite_etapa
+        data_atual = min(informado, limite_etapa)
         documento = request.form.get("documento_aditivo", "").strip()
-        observacao = "Prorrogação registrada em " + date.today().isoformat()
-        if documento:
-            observacao += " — Aditivo: " + documento
+        modo_manual = request.form.get("modo") == "manual" or (not request.form.get("modo") and bool(request.form.get("data_fim")))
+
+        if modo_manual:
+            nova_data = datetime.strptime(request.form.get("data_fim", ""), "%Y-%m-%d").date()
+            if nova_data <= data_atual:
+                raise ValueError("A nova data deve ser posterior ao término atualmente registrado.")
+            if nova_data > limite_maximo:
+                raise ValueError(f"A data informada ultrapassa o limite máximo de {limite_maximo.strftime('%d/%m/%Y')}.")
+            descricao = "Data de término alterada manualmente em " + date.today().isoformat()
+        else:
+            if data_atual >= limite_maximo:
+                raise ValueError("Este contrato já atingiu o limite máximo. Não há mais prorrogação permitida.")
+            nova_data = min(_adicionar_meses(data_atual, int(regra["prorrogacao_meses"])), limite_maximo)
+            if nova_data <= date.today():
+                raise ValueError("O período adicional não gera uma nova vigência futura. Verifique a regra ou os dados do contrato.")
+            descricao = f"Prorrogação automática de +{regra['prorrogacao_meses']} meses registrada em {date.today().isoformat()}"
+
+        observacao = descricao + ((" — Aditivo/processo: " + documento) if documento else "")
         conn.execute("""
-            UPDATE contratos
-            SET renovacao='SIM', data_fim=?,
-                observacoes=CASE
-                    WHEN COALESCE(observacoes, '') = '' THEN ?
-                    ELSE observacoes || ' | ' || ?
-                END
+            UPDATE contratos SET renovacao='SIM', data_fim=?,
+                observacoes=CASE WHEN COALESCE(observacoes,'')='' THEN ?
+                    ELSE observacoes || ' | ' || ? END
             WHERE id=? AND modalidade=?
-        """, (novo_fim.isoformat(), observacao, observacao, cid, modalidade))
+        """, (nova_data.isoformat(), observacao, observacao, cid, modalidade))
         conn.commit()
-        flash("Prorrogação registrada. Os alertas foram recalculados com a nova data final.", "success")
+        flash(f"Contrato prorrogado até {nova_data.strftime('%d/%m/%Y')}. Situação atualizada para Azul · Prorrogado.", "success")
     except ValueError as exc:
         conn.rollback()
         flash(str(exc), "danger")
@@ -348,14 +689,20 @@ def novo_contrato():
             flash("Esta unidade atingiu o teto de vagas da modalidade. A alocação foi bloqueada.", "danger")
         else:
             try:
+                inicio_contrato = datetime.strptime(f["data_inicio"], "%Y-%m-%d").date()
+                regra_contrato = obter_regra_prazo(modalidade, conn=conn)
+                fim_contrato = datetime.strptime(f["data_fim"], "%Y-%m-%d").date() if f.get("data_fim") else _adicionar_meses(inicio_contrato, int(regra_contrato["vigencia_inicial_meses"]))
+                limite_contrato = _adicionar_meses(inicio_contrato, int(regra_contrato["limite_maximo_meses"]))
+                if fim_contrato > limite_contrato:
+                    raise ValueError(f"A data final não pode ultrapassar o limite máximo de {limite_contrato.strftime('%d/%m/%Y')}.")
                 conn.execute("""
                     INSERT INTO contratos 
                     (candidato_id, unidade_id, modalidade, data_inicio, data_fim, 
                      valor_bolsa, aux_transporte, banco, agencia, conta, 
                      tipo_bolsa, processo, retroativo, obs_retroativo, observacoes, status)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ATIVO')
-                """, (candidato["id"], unidade_id, modalidade, f["data_inicio"],
-                      f.get("data_fim") or _adicionar_meses(datetime.strptime(f["data_inicio"], "%Y-%m-%d").date(), 12).isoformat(),
+                """, (candidato["id"], unidade_id, modalidade, inicio_contrato.isoformat(),
+                      fim_contrato.isoformat(),
                       f.get("valor_bolsa", 0), f.get("aux_transporte", 0), f.get("banco"),
                       f.get("agencia"), f.get("conta"), f.get("tipo_bolsa"),
                       f.get("processo"), f.get("retroativo", 0), f.get("obs_retroativo"), f.get("observacoes")))
@@ -426,6 +773,43 @@ def unidades():
     """, (role,)).fetchall()
     conn.close()
     return render_template("unidades.html", lista=lista, vagas=vagas, modalidade=role)
+
+@main_bp.route("/unidades/<int:uid>/editar-dados", methods=["POST"])
+def editar_dados_unidade(uid):
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    f = request.form
+    centro = f.get("centro", "").strip().upper()
+    nome = f.get("nome", "").strip()
+    responsavel = f.get("responsavel_nome", "").strip()
+    email = f.get("responsavel_email", "").strip()
+    if not centro or not nome:
+        flash("Informe o centro/órgão e o nome do departamento/unidade.", "danger")
+        return redirect(url_for("main.unidades"))
+    if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        flash("Informe um e-mail válido para o responsável.", "danger")
+        return redirect(url_for("main.unidades"))
+    conn = get_conn()
+    try:
+        cursor = conn.execute("""
+            UPDATE unidades SET centro=?,nome=?,responsavel_nome=?,responsavel_email=?
+            WHERE id=?
+        """, (centro, nome, responsavel or None, email or None, uid))
+        if cursor.rowcount == 0:
+            abort(404)
+        conn.commit()
+        flash("Centro, departamento e contatos atualizados com sucesso.", "success")
+    except Exception as exc:
+        conn.rollback()
+        if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+            flash("Já existe um departamento com esse nome neste centro.", "danger")
+        else:
+            flash("Não foi possível atualizar os dados do departamento.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.unidades"))
+
 
 @main_bp.route("/unidades/editar/<int:uid>", methods=["POST"])
 def editar_unidade(uid):
@@ -599,6 +983,42 @@ def resultado_convocacao(cvid):
     conn.close()
     flash("Resultado registrado!", "info")
     return redirect(url_for('main.convocacoes'))
+
+@main_bp.route("/configuracoes/regras-prazo", methods=["GET", "POST"])
+def regras_prazo():
+    if session.get("role") != "GESTOR":
+        abort(403)
+    conn = get_conn()
+    if request.method == "POST":
+        try:
+            for modalidade in ("ESTAGIO", "BOLSA"):
+                prefix = modalidade.lower()
+                valores = [int(request.form.get(f"{prefix}_{key}", "")) for key in
+                    ("vigencia_inicial_meses","prorrogacao_meses","limite_maximo_meses","alerta_dias_1","alerta_dias_2")]
+                inicial, prorrogacao, maximo, alerta_1, alerta_2 = valores
+                if inicial < 1 or prorrogacao < 1 or maximo < inicial or alerta_1 < 0 or alerta_2 < 0 or alerta_2 > alerta_1:
+                    raise ValueError("Informe meses positivos, limite máximo igual ou maior que a vigência inicial e alertas entre 0 e o primeiro alerta.")
+                conn.execute("""INSERT INTO regras_prazo
+                    (modalidade,vigencia_inicial_meses,prorrogacao_meses,limite_maximo_meses,alerta_dias_1,alerta_dias_2,updated_at)
+                    VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)
+                    ON CONFLICT(modalidade) DO UPDATE SET
+                    vigencia_inicial_meses=excluded.vigencia_inicial_meses,
+                    prorrogacao_meses=excluded.prorrogacao_meses,
+                    limite_maximo_meses=excluded.limite_maximo_meses,
+                    alerta_dias_1=excluded.alerta_dias_1,alerta_dias_2=excluded.alerta_dias_2,
+                    updated_at=CURRENT_TIMESTAMP""", (modalidade, *valores))
+            conn.commit()
+            flash("Regras de prazo atualizadas. Os cálculos e alertas passam a usar os novos parâmetros.", "success")
+        except ValueError as exc:
+            conn.rollback()
+            flash(str(exc), "danger")
+        except Exception:
+            conn.rollback()
+            flash("Não foi possível salvar as regras de prazo.", "danger")
+    regras = {row["modalidade"]: dict(row) for row in conn.execute("SELECT * FROM regras_prazo ORDER BY modalidade").fetchall()}
+    conn.close()
+    return render_template("regras_prazo.html", regras=regras)
+
 
 @main_bp.route("/exportar/pagamento/<modalidade>")
 def exportar_pagamento(modalidade):
@@ -831,37 +1251,33 @@ def _somente_estagios():
         abort(403)
 
 
-def _mensagem_aviso_estagio(item, tipo, numero_aviso, data_limite):
+def _mensagem_aviso_estagio(item, tipo, numero_aviso, data_limite, meses):
     nome = item["nome"]
     cpf = item["cpf"]
     unidade = item["unidade"]
     centro = item["centro"]
     processo = item.get("processo") or "Não informado"
     aviso = {1: "1º aviso", 2: "2º aviso", 3: "3º aviso"}.get(numero_aviso, "aviso")
-    if tipo == "12":
+    if tipo == "INICIAL":
         assunto = f"[PROGEP/UFPE] Solicitação de Confirmação de Renovação de Estágio – {nome} ({aviso})"
         corpo = (
             f"Prezado(a) responsável pela unidade {unidade} ({centro}),\n\n"
             f"Informamos que o Termo de Compromisso de Estágio de {nome} "
-            f"(CPF: {cpf}, Processo nº {processo}) completará 12 (doze) meses "
+            f"(CPF: {cpf}, Processo nº {processo}) completará {meses} meses "
             f"de vigência em {data_limite}.\n\n"
-            "Solicitamos a confirmação se haverá interesse na renovação "
-            "(prorrogação) do contrato por mais 12 meses ou se o vínculo será "
-            "encerrado na data prevista, para que possamos dar o devido "
-            "andamento administrativo junto à folha de pagamento.\n\n"
+            f"Solicitamos a confirmação se haverá interesse na renovação "
+            f"(prorrogação) do contrato conforme o período configurado no sistema "
+            f"ou se o vínculo será encerrado na data prevista.\n\n"
             "Atenciosamente,\nSetor de Estágios – PROGEP / UFPE"
         )
     else:
-        assunto = f"[PROGEP/UFPE] Aviso de Encerramento de Estágio (Limite Legal de 24 meses) – {nome} ({aviso})"
+        assunto = f"[PROGEP/UFPE] Aviso de limite máximo de vigência – {nome} ({aviso})"
         corpo = (
             f"Prezado(a) responsável pela unidade {unidade} ({centro}),\n\n"
             f"Comunicamos que o Termo de Compromisso de Estágio de {nome} "
             f"(CPF: {cpf}, Processo nº {processo}) atingirá o limite máximo "
-            f"de 24 (vinte e quatro) meses em {data_limite}, não sendo permitida "
-            "nova prorrogação conforme a legislação vigente (Lei nº 11.788/2008).\n\n"
-            "Solicitamos a ciência do setor para as providências de encerramento "
-            "das atividades e, se for o caso, o encaminhamento do pedido de "
-            "abertura de nova vaga.\n\n"
+            f"configurado de {meses} meses em {data_limite}. "
+            "Solicitamos a ciência do setor para as providências de encerramento.\n\n"
             "Atenciosamente,\nSetor de Estágios – PROGEP / UFPE"
         )
     return assunto, corpo
@@ -878,19 +1294,23 @@ def pendencias_renovacao():
         try:
             inicio = datetime.strptime(item["data_inicio"], "%Y-%m-%d").date()
             renovado = (item.get("renovacao") or "NAO").upper() == "SIM"
-            tipo = "24" if renovado else "12"
-            limite = _adicionar_meses(inicio, 24 if renovado else 12)
+            regra = item.get("regra_prazo") or obter_regra_prazo("ESTAGIO", contrato=item)
+            tipo = "MAXIMO" if renovado else "INICIAL"
+            tipo_pendencia = "24" if renovado else "12"
+            meses = int(regra["limite_maximo_meses"] if renovado else regra["vigencia_inicial_meses"])
+            limite = _adicionar_meses(inicio, meses)
             dias = (limite - hoje).days
         except (TypeError, ValueError):
             continue
-        if dias > 30 or item.get("confirmacao_centro") in ("RENOVACAO", "ENCERRAMENTO"):
+        if dias > int(regra["alerta_dias_1"]) or item.get("confirmacao_centro") in ("RENOVACAO", "ENCERRAMENTO"):
             continue
         quantidade = int(item.get("quantidade_avisos") or 0)
         numero = min(quantidade + 1, 3)
-        assunto, corpo = _mensagem_aviso_estagio(item, tipo, numero, limite.strftime("%d/%m/%Y"))
+        assunto, corpo = _mensagem_aviso_estagio(item, tipo, numero, limite.strftime("%d/%m/%Y"), meses)
         item = dict(item)
         item.update({
-            "tipo_pendencia": tipo,
+            "tipo_pendencia": tipo_pendencia,
+            "meses_pendencia": meses,
             "data_limite_pendencia": limite.isoformat(),
             "dias_pendencia": dias,
             "quantidade_avisos": quantidade,
@@ -910,8 +1330,7 @@ def registrar_envio_aviso_renovacao(cid):
     _somente_estagios()
     conn = get_conn()
     row = conn.execute("""
-        SELECT ct.id, ct.data_inicio, ct.renovacao, ct.status, ar.quantidade,
-               ar.confirmacao
+        SELECT ct.*, ar.quantidade, ar.confirmacao
         FROM contratos ct
         LEFT JOIN avisos_renovacao ar ON ar.contrato_id=ct.id
         WHERE ct.id=? AND ct.modalidade='ESTAGIO'
@@ -920,9 +1339,12 @@ def registrar_envio_aviso_renovacao(cid):
         conn.close()
         abort(404)
     inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
-    tipo = "24" if (row["renovacao"] or "NAO").upper() == "SIM" else "12"
-    limite = _adicionar_meses(inicio, 24 if tipo == "24" else 12)
-    if (limite - date.today()).days > 30:
+    regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(row))
+    renovado = (row["renovacao"] or "NAO").upper() == "SIM"
+    tipo = "24" if renovado else "12"
+    meses = int(regra["limite_maximo_meses"] if renovado else regra["vigencia_inicial_meses"])
+    limite = _adicionar_meses(inicio, meses)
+    if (limite - date.today()).days > int(regra["alerta_dias_1"]):
         conn.close()
         flash("Este contrato ainda não entrou na janela de aviso.", "warning")
         return redirect(url_for("main.pendencias_renovacao"))
@@ -954,7 +1376,7 @@ def confirmar_pendencia_renovacao(cid):
         abort(400)
     conn = get_conn()
     row = conn.execute("""
-        SELECT id,data_inicio,status,renovacao FROM contratos
+        SELECT * FROM contratos
         WHERE id=? AND modalidade='ESTAGIO'
     """, (cid,)).fetchone()
     if not row or row["status"] != "ATIVO" or (tipo == "RENOVACAO" and (row["renovacao"] or "NAO").upper() == "SIM"):
@@ -963,7 +1385,10 @@ def confirmar_pendencia_renovacao(cid):
     hoje = date.today().isoformat()
     if tipo == "RENOVACAO":
         inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
-        novo_limite = _adicionar_meses(inicio, 24).isoformat()
+        regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(row))
+        limite_maximo = _adicionar_meses(inicio, int(regra["limite_maximo_meses"]))
+        base_atual = datetime.strptime(row["data_fim"], "%Y-%m-%d").date() if row["data_fim"] else _adicionar_meses(inicio, int(regra["vigencia_inicial_meses"]))
+        novo_limite = min(_adicionar_meses(base_atual, int(regra["prorrogacao_meses"])), limite_maximo).isoformat()
         conn.execute("""
             UPDATE contratos SET renovacao='SIM',data_fim=?,
               observacoes=CASE WHEN COALESCE(observacoes,'')=''
@@ -979,11 +1404,12 @@ def confirmar_pendencia_renovacao(cid):
               ciclo='24',quantidade=0,ultimo_envio_em=NULL,
               confirmacao=NULL,confirmada_em=NULL
         """, (cid,))
-        mensagem = "Renovação confirmada. O prazo foi atualizado para o limite de 24 meses e o contador do próximo ciclo foi zerado."
+        mensagem = "Renovação confirmada. O prazo foi atualizado conforme o período de prorrogação e o limite máximo configurados; o contador do próximo ciclo foi zerado."
     else:
         inicio = datetime.strptime(row["data_inicio"], "%Y-%m-%d").date()
+        regra = obter_regra_prazo("ESTAGIO", conn=conn, contrato=dict(row))
         renovado = (row["renovacao"] or "NAO").upper() == "SIM"
-        limite_vigente = _adicionar_meses(inicio, 24 if renovado else 12)
+        limite_vigente = _adicionar_meses(inicio, int(regra["limite_maximo_meses"] if renovado else regra["vigencia_inicial_meses"]))
         if renovado:
             conn.execute("""
                 UPDATE contratos SET data_fim=COALESCE(data_fim,?)

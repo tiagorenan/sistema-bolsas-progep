@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Contratos – PROGEP{% endblock %}
-{% block page_title %}Contratos – {{ modalidade }}{% endblock %}
+{% block title %}{{ 'Estagiários' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }} – SUGEB{% endblock %}
+{% block page_title %}{{ 'Estagiários' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}{% endblock %}
 
 {% block content %}
 <div class="card mb-3">
@@ -8,11 +8,8 @@
     <div class="row g-2 align-items-end">
       <div class="col-md-3">
         <div class="btn-group w-100">
-          {% if session.get('role') == 'ESTAGIO' %}
-          <a href="{{ url_for('main.contratos', modalidade='ESTAGIO', status=status_sel) }}" class="btn btn-sm btn-ufpe">Estágios</a>
-          {% elif session.get('role') == 'BOLSA' %}
-          <a href="{{ url_for('main.contratos', modalidade='BOLSA', status=status_sel) }}" class="btn btn-sm btn-ufpe">PROMULTI</a>
-          {% endif %}
+          {% if session.get('role') == 'ESTAGIO' %}<span class="btn btn-sm btn-ufpe">Estagiários</span>
+          {% elif session.get('role') == 'BOLSA' %}<span class="btn btn-sm btn-ufpe">PROMULTI</span>{% endif %}
         </div>
       </div>
       <form method="get" class="col-md-6 d-flex gap-2">
@@ -23,53 +20,37 @@
           <option value="ATIVO" {% if status_sel=='ATIVO' %}selected{% endif %}>Ativos</option>
           <option value="ENCERRADO" {% if status_sel=='ENCERRADO' %}selected{% endif %}>Encerrados</option>
         </select>
-        <input type="text" name="nome" class="form-control form-control-sm"
-               placeholder="Nome..." value="{{ nome_sel }}">
+        <input type="text" name="nome" class="form-control form-control-sm" placeholder="Nome..." value="{{ nome_sel }}">
         <button class="btn btn-sm btn-ufpe">Filtrar</button>
       </form>
       <div class="col-md-3 text-end">
-        <a href="{{ url_for('main.novo_contrato') }}" class="btn btn-sm btn-success">
-          <i class="bi bi-plus-circle"></i> Novo Contrato
-        </a>
+        <a href="{{ url_for('main.novo_contrato') }}" class="btn btn-sm btn-success"><i class="bi bi-plus-circle"></i> Novo vínculo</a>
       </div>
     </div>
+    {% if modalidade == 'ESTAGIO' %}
+    <form method="post" action="{{ url_for('main.importar_contratos_legados') }}" enctype="multipart/form-data" class="row g-2 align-items-end border-top mt-3 pt-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="destino" value="ATIVO">
+      <div class="col-md-8"><label class="form-label fw-semibold">Importar vínculos ativos antigos</label><input type="file" name="arquivo" class="form-control form-control-sm" accept=".xlsx" required><small class="text-muted">Planilha .xlsx de controle; a importação identifica o cabeçalho, mesmo quando há linhas institucionais antes dele.</small></div>
+      <div class="col-md-4"><button class="btn btn-outline-primary"><i class="bi bi-file-earmark-arrow-up me-1"></i>Importar planilha (.xlsx)</button></div>
+    </form>
+    {% endif %}
   </div>
 </div>
 
 <div class="card">
   <div class="card-header d-flex justify-content-between align-items-center">
-    <span>{{ lista|length }} contrato(s)</span>
+    <span>{{ lista|length }} vínculo(s)</span>
     {% if prazo_sel %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.contratos', status=status_sel) }}">Remover filtro de prazo</a>{% endif %}
   </div>
   <div class="table-responsive">
     <table class="table table-hover mb-0">
-      <thead class="table-light">
-        <tr>
-          <th>Nome / CPF</th>
-          <th>Curso</th>
-          <th>Unidade / Centro</th>
-          <th>Início</th>
-          <th>Vigência atual</th>
-          <th>Limite 24 meses</th>
-          <th>Alerta de prazo</th>
-          <th>Bolsa</th>
-          <th>Transp.</th>
-          <th>Status</th>
-          <th></th>
-        </tr>
-      </thead>
+      <thead class="table-light"><tr><th>Nome / CPF</th><th>Curso</th><th>Unidade / Centro</th><th>Início</th><th>Vigência atual</th><th>Limite máximo</th><th>Alerta de prazo</th><th>Bolsa</th><th>Transp.</th><th>Status</th><th>Ações</th></tr></thead>
       <tbody>
-        {% for ct in lista %}
+      {% for ct in lista %}
         <tr>
-          <td>
-            <strong>{{ ct.nome }}</strong><br>
-            <small class="text-muted">{{ ct.cpf }}</small>
-          </td>
-          <td>{{ ct.curso }}</td>
-          <td>{{ ct.unidade }}<br><small class="text-muted">{{ ct.centro }}</small></td>
-          <td>{{ ct.data_inicio | fmt_date }}</td>
-          <td>{{ ct.data_limite_atual | fmt_date }}</td>
-          <td>{{ ct.data_limite_maximo | fmt_date }}</td>
+          <td><strong>{{ ct.nome }}</strong><br><small class="text-muted">{{ ct.cpf }}</small></td>
+          <td>{{ ct.curso }}</td><td>{{ ct.unidade }}<br><small class="text-muted">{{ ct.centro }}</small></td>
+          <td>{{ ct.data_inicio|fmt_date }}</td><td>{{ ct.data_limite_atual|fmt_date }}</td><td>{{ ct.data_limite_maximo|fmt_date }}</td>
           <td>
             {% if ct.cor_prazo == 'VERDE' %}<span class="badge bg-success">Verde · Regular</span>
             {% elif ct.cor_prazo == 'AMARELO' %}<span class="badge bg-warning text-dark">Amarelo · Renovar</span>
@@ -79,72 +60,73 @@
             {% elif ct.cor_prazo == 'CINZA_AZULADO' %}<span class="badge" style="background:#64748b">Aguardando desligamento</span>
             {% else %}<span class="badge bg-secondary">Cinza · Conferir</span>{% endif %}
           </td>
-          <td>{{ ct.valor_bolsa | brl }}</td>
-          <td>{{ ct.aux_transporte | brl if ct.aux_transporte else '—' }}</td>
-          <td>
-            {% if ct.status == 'ATIVO' %}
-              <span class="badge badge-ativo">ATIVO</span>
-            {% elif ct.status == 'ENCERRADO' %}
-              <span class="badge badge-encerrado">ENCERRADO</span>
-            {% else %}
-              <span class="badge bg-warning text-dark">{{ ct.status }}</span>
-            {% endif %}
-          </td>
+          <td>{{ ct.valor_bolsa|brl }}</td><td>{{ ct.aux_transporte|brl if ct.aux_transporte else '—' }}</td>
+          <td>{% if ct.status == 'ATIVO' %}<span class="badge badge-ativo">{% if ct.renovacao == 'SIM' %}PRORROGADO{% else %}ATIVO{% endif %}</span>{% else %}<span class="badge badge-encerrado">{{ ct.motivo_termino.split(':')[0] if ct.motivo_termino and ct.motivo_termino.startswith(('Cancelado:', 'Desligado:')) else 'ENCERRADO' }}</span>{% endif %}</td>
           <td class="text-nowrap">
-            <a href="{{ url_for('main.detalhe_contrato', cid=ct.id) }}"
-               class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i></a>
-            {% if ct.status == 'ATIVO' %}
-            <button class="btn btn-sm btn-outline-danger"
-                    data-bs-toggle="modal" data-bs-target="#modalEncerrar{{ ct.id }}">
-              <i class="bi bi-x-circle"></i>
-            </button>
-            {% endif %}
+            <a href="{{ url_for('main.detalhe_contrato', cid=ct.id) }}" class="btn btn-sm btn-outline-primary" title="Detalhes"><i class="bi bi-eye"></i></a>
+            {% if modalidade == 'ESTAGIO' %}<button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalEditarEstagiario{{ ct.id }}"><i class="bi bi-pencil"></i> Editar</button>{% endif %}
+            {% if ct.status == 'ATIVO' %}<button class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalEncerrar{{ ct.id }}" title="Encerrar"><i class="bi bi-x-circle"></i></button>{% endif %}
           </td>
         </tr>
-        {% else %}
-        <tr><td colspan="11" class="text-center text-muted py-4">Nenhum contrato encontrado.</td></tr>
-        {% endfor %}
+      {% else %}<tr><td colspan="11" class="text-center text-muted py-4">Nenhum vínculo encontrado.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
 </div>
 
 {% for ct in lista %}
-{% if ct.status == 'ATIVO' %}
-<div class="modal fade" id="modalEncerrar{{ ct.id }}" tabindex="-1">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <form method="post" action="{{ url_for('main.encerrar_contrato', cid=ct.id) }}">
-        <div class="modal-header">
-          <h5 class="modal-title">Encerrar Contrato – {{ ct.nome }}</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-        </div>
-        <div class="modal-body">
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Data de Término</label>
-            <input type="date" name="data_termino" class="form-control" required>
-          </div>
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Motivo do Término</label>
-            <select name="motivo_termino" class="form-select">
-              <option value="">Selecione...</option>
-              <option>Encerramento por prazo máximo</option>
-              <option>Desligamento a pedido</option>
-              <option>Desistiu</option>
-              <option>Participando de outra bolsa</option>
-              <option>Fora do prazo</option>
-              <option>Outro</option>
-            </select>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-          <button type="submit" class="btn btn-danger">Encerrar</button>
-        </div>
-      </form>
-    </div>
-  </div>
+{% if modalidade == 'ESTAGIO' %}
+<div class="modal fade" id="modalEditarEstagiario{{ ct.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+    <form method="post" action="{{ url_for('main.editar_estagiario_rapido', cid=ct.id) }}" class="form-editar-estagiario">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-header"><h5 class="modal-title">Editar vínculo — {{ ct.nome }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body"><div class="row g-3">
+        <div class="col-md-6"><label class="form-label">Data de início</label><input type="date" name="data_inicio" class="form-control" value="{{ ct.data_inicio }}" required></div>
+        <div class="col-md-6"><label class="form-label">Status do vínculo</label><select name="status_vinculo" class="form-select js-status-vinculo" required>
+          <option value="ATIVO" {% if ct.status=='ATIVO' and ct.renovacao!='SIM' %}selected{% endif %}>Ativo</option>
+          <option value="PRORROGADO" {% if ct.status=='ATIVO' and ct.renovacao=='SIM' %}selected{% endif %}>Prorrogado</option>
+          <option value="CANCELADO" {% if ct.status=='ENCERRADO' and ct.motivo_termino and ct.motivo_termino.startswith('Cancelado:') %}selected{% endif %}>Cancelado</option>
+          <option value="DESLIGADO" {% if ct.status=='ENCERRADO' and (not ct.motivo_termino or ct.motivo_termino.startswith('Desligado:')) %}selected{% endif %}>Desligado</option>
+        </select></div>
+        <div class="col-md-6"><label class="form-label">Unidade / Centro</label><select name="unidade_id" class="form-select" required>{% for u in unidades %}<option value="{{ u.id }}" {% if u.id==ct.unidade_id %}selected{% endif %}>{{ u.centro }} — {{ u.nome }}</option>{% endfor %}</select></div>
+        <div class="col-md-6"><label class="form-label">Curso</label><input name="curso" class="form-control" value="{{ ct.curso }}" required></div>
+        <div class="col-md-6"><label class="form-label">Valor da bolsa (R$)</label><input type="number" name="valor_bolsa" step="0.01" min="0" class="form-control" value="{{ ct.valor_bolsa or 0 }}"></div>
+        <div class="col-md-6"><label class="form-label">Auxílio transporte (R$)</label><input type="number" name="aux_transporte" step="0.01" min="0" class="form-control" value="{{ ct.aux_transporte or 0 }}"></div>
+        <div class="col-md-6 js-termino d-none"><label class="form-label">Data de cancelamento / desligamento</label><input type="date" name="data_termino" class="form-control" value="{{ ct.data_termino or '' }}"></div>
+        <div class="col-md-6 js-termino d-none"><label class="form-label">Motivo</label><input name="motivo_termino" class="form-control" value="{{ ct.motivo_termino or '' }}" placeholder="Informe o motivo"></div>
+        <div class="col-12"><small class="text-muted">Ao alterar a data de início, os limites inicial e máximo serão recalculados com as regras de prazo vigentes. Cancelar ou desligar move o registro para Contratos encerrados e libera a capacidade da unidade.</small></div>
+      </div></div>
+      <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Salvar alterações</button></div>
+    </form>
+  </div></div>
 </div>
 {% endif %}
+{% if ct.status == 'ATIVO' %}
+<div class="modal fade" id="modalEncerrar{{ ct.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.encerrar_contrato', cid=ct.id) }}">
+    <div class="modal-header"><h5 class="modal-title">Encerrar Contrato – {{ ct.nome }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body"><div class="mb-3"><label class="form-label fw-semibold">Data de Término</label><input type="date" name="data_termino" class="form-control" required></div><div class="mb-3"><label class="form-label fw-semibold">Motivo do Término</label><select name="motivo_termino" class="form-select" required><option value="">Selecione...</option><option>Encerramento por prazo máximo</option><option>Desligamento a pedido</option><option>Desistiu</option><option>Participando de outra bolsa</option><option>Fora do prazo</option><option>Outro</option></select></div></div>
+    <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-danger">Encerrar</button></div>
+  </form>
+</div></div></div>
+{% endif %}
 {% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.form-editar-estagiario').forEach(form => {
+  const status = form.querySelector('.js-status-vinculo');
+  const fields = form.querySelectorAll('.js-termino');
+  const date = form.querySelector('[name="data_termino"]');
+  const reason = form.querySelector('[name="motivo_termino"]');
+  const sync = () => {
+    const ended = ['CANCELADO','DESLIGADO'].includes(status.value);
+    fields.forEach(el => el.classList.toggle('d-none', !ended));
+    date.required = ended; reason.required = ended;
+  };
+  status.addEventListener('change', sync); sync();
+});
+</script>
 {% endblock %}

@@ -180,3 +180,7 @@ Projeto desenvolvido no contexto de atividades relacionadas à PROGEP/UFPE, com 
 
 ---
 Se este projeto for útil, acompanhe o repositório e consulte o histórico de commits para conhecer sua evolução.
+
+
+### Gestão de estagiários e histórico
+A interface de Estagiários permite edição rápida dos vínculos e importação de planilhas XLSX legadas; a tela de Contratos encerrados também recebe importação do histórico. A manutenção de centros e departamentos inclui edição dos dados organizacionais e contatos.

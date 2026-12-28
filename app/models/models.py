@@ -177,8 +177,46 @@ def init_db():
         tipo_bolsa      TEXT,
         renovacao       TEXT DEFAULT 'NAO',
         alerta_enviado  INTEGER DEFAULT 0,
-        observacoes     TEXT
+        observacoes     TEXT,
+        prazo_inicial_meses INTEGER,
+        prazo_prorrogacao_meses INTEGER,
+        prazo_maximo_meses INTEGER,
+        alerta_dias_1 INTEGER,
+        alerta_dias_2 INTEGER
     )""")
+
+
+    # Regras de prazo configuráveis por modalidade e sobrescritas opcionais por contrato.
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS regras_prazo (
+        modalidade TEXT PRIMARY KEY CHECK(modalidade IN ('ESTAGIO','BOLSA')),
+        vigencia_inicial_meses INTEGER NOT NULL DEFAULT 12,
+        prorrogacao_meses INTEGER NOT NULL DEFAULT 12,
+        limite_maximo_meses INTEGER NOT NULL DEFAULT 24,
+        alerta_dias_1 INTEGER NOT NULL DEFAULT 30,
+        alerta_dias_2 INTEGER NOT NULL DEFAULT 15,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+    for modalidade in ("ESTAGIO", "BOLSA"):
+        c.execute("""INSERT INTO regras_prazo
+            (modalidade,vigencia_inicial_meses,prorrogacao_meses,limite_maximo_meses,alerta_dias_1,alerta_dias_2)
+            VALUES (?,12,12,24,30,15) ON CONFLICT(modalidade) DO NOTHING""", (modalidade,))
+
+    contrato_columns = {
+        "prazo_inicial_meses": "INTEGER",
+        "prazo_prorrogacao_meses": "INTEGER",
+        "prazo_maximo_meses": "INTEGER",
+        "alerta_dias_1": "INTEGER",
+        "alerta_dias_2": "INTEGER",
+    }
+    if os.environ.get("DATABASE_URL"):
+        for column, kind in contrato_columns.items():
+            c.execute(f"ALTER TABLE public.contratos ADD COLUMN IF NOT EXISTS {column} {kind}")
+    else:
+        existing_contract_columns = {row[1] for row in c.execute("PRAGMA table_info(contratos)").fetchall()}
+        for column, kind in contrato_columns.items():
+            if column not in existing_contract_columns:
+                c.execute(f"ALTER TABLE contratos ADD COLUMN {column} {kind}")
 
     # ── Histórico de rejeições ────────────────────────────────────────
     c.execute("""
@@ -269,6 +307,36 @@ def init_db():
     conn.close()
 
 
+
+def obter_regra_prazo(modalidade, conn=None, contrato=None):
+    """Retorna a regra vigente, mesclada com sobrescritas do contrato quando houver."""
+    owns_connection = conn is None
+    conn = conn or get_conn()
+    try:
+        row = conn.execute("SELECT * FROM regras_prazo WHERE modalidade=?", (modalidade,)).fetchone()
+        regra = dict(row) if row else {
+            "modalidade": modalidade, "vigencia_inicial_meses": 12,
+            "prorrogacao_meses": 12, "limite_maximo_meses": 24,
+            "alerta_dias_1": 30, "alerta_dias_2": 15,
+        }
+        if contrato:
+            override_columns = {
+                "vigencia_inicial_meses": "prazo_inicial_meses",
+                "prorrogacao_meses": "prazo_prorrogacao_meses",
+                "limite_maximo_meses": "prazo_maximo_meses",
+                "alerta_dias_1": "alerta_dias_1",
+                "alerta_dias_2": "alerta_dias_2",
+            }
+            for key, override_key in override_columns.items():
+                value = contrato.get(override_key) if hasattr(contrato, "get") else contrato[override_key]
+                if value is not None:
+                    regra[key] = int(value)
+        return regra
+    finally:
+        if owns_connection:
+            conn.close()
+
+
 # ── Helpers ───────────────────────────────────────────────────────────
 
 def _adicionar_meses(data_base: date, quantidade: int) -> date:
@@ -282,12 +350,7 @@ def _adicionar_meses(data_base: date, quantidade: int) -> date:
 
 
 def calcular_prazos(modalidade=None):
-    """Calcula os prazos de vigência e os alertas visuais dos contratos ativos.
-
-    A vigência inicial padrão é de 12 meses e o limite máximo considerado é
-    24 meses desde o início. A prorrogação só é considerada quando registrada
-    como SIM; nesse caso data_fim deve conter a data efetiva do aditivo.
-    """
+    """Calcula limites e alertas usando regras atuais e eventuais exceções do contrato."""
     conn = get_conn()
     hoje = date.today()
     itens = []
@@ -295,11 +358,11 @@ def calcular_prazos(modalidade=None):
         sql = """
             SELECT ct.id, ct.candidato_id, ct.processo, cd.nome, cd.cpf, cd.curso, u.nome AS unidade,
                    u.centro, u.responsavel_email AS email_unidade,
-                   ct.data_inicio, ct.data_fim, ct.modalidade,
-                   ct.status, ct.renovacao,
+                   ct.data_inicio, ct.data_fim, ct.modalidade, ct.status, ct.renovacao,
+                   ct.prazo_inicial_meses, ct.prazo_prorrogacao_meses, ct.prazo_maximo_meses,
+                   ct.alerta_dias_1, ct.alerta_dias_2,
                    ar.ciclo AS ciclo_aviso, ar.quantidade AS quantidade_avisos,
-                   ar.ultimo_envio_em, ar.confirmacao AS confirmacao_centro,
-                   ar.confirmada_em
+                   ar.ultimo_envio_em, ar.confirmacao AS confirmacao_centro, ar.confirmada_em
             FROM contratos ct
             JOIN candidatos cd ON cd.id = ct.candidato_id
             JOIN unidades u ON u.id = ct.unidade_id
@@ -311,64 +374,66 @@ def calcular_prazos(modalidade=None):
             sql += " AND ct.modalidade = ?"
             params.append(modalidade)
         rows = conn.execute(sql + " ORDER BY ct.data_inicio, cd.nome", params).fetchall()
-
+        regras = {}
         for row in rows:
             item = dict(row)
+            regra = regras.setdefault(item["modalidade"], obter_regra_prazo(item["modalidade"], conn=conn))
+            regra = dict(regra)
+            for key, column in (
+                ("vigencia_inicial_meses", "prazo_inicial_meses"),
+                ("prorrogacao_meses", "prazo_prorrogacao_meses"),
+                ("limite_maximo_meses", "prazo_maximo_meses"),
+                ("alerta_dias_1", "alerta_dias_1"),
+                ("alerta_dias_2", "alerta_dias_2"),
+            ):
+                if item.get(column) is not None:
+                    regra[key] = int(item[column])
             try:
                 inicio = datetime.strptime(item["data_inicio"], "%Y-%m-%d").date()
             except (TypeError, ValueError):
-                item.update({
-                    "cor_prazo": "CINZA",
-                    "situacao_prazo": "Data de início inválida",
-                    "dias_restantes": None,
-                    "data_limite_inicial": None,
-                    "data_limite_maximo": None,
-                    "data_limite_atual": None,
-                })
+                item.update({"cor_prazo":"CINZA","situacao_prazo":"Data de início inválida",
+                    "dias_restantes":None,"data_limite_inicial":None,"data_limite_maximo":None,"data_limite_atual":None})
                 itens.append(item)
                 continue
 
-            limite_inicial = _adicionar_meses(inicio, 12)
-            limite_maximo = _adicionar_meses(inicio, 24)
+            meses_iniciais = max(1, int(regra["vigencia_inicial_meses"]))
+            meses_prorrogacao = max(1, int(regra["prorrogacao_meses"]))
+            meses_maximos = max(meses_iniciais, int(regra["limite_maximo_meses"]))
+            alerta_1 = max(0, int(regra["alerta_dias_1"]))
+            alerta_2 = max(0, min(alerta_1, int(regra["alerta_dias_2"])))
+            limite_inicial = _adicionar_meses(inicio, meses_iniciais)
+            limite_maximo = _adicionar_meses(inicio, meses_maximos)
             prorrogado = (item.get("renovacao") or "NAO").upper() == "SIM"
-
-            # data_fim representa o término vigente informado no instrumento.
-            # Sem data_fim, usa-se 12 meses na primeira vigência ou 24 após prorrogação.
-            limite_legal_atual = limite_maximo if prorrogado else limite_inicial
             try:
-                limite_informado = (
-                    datetime.strptime(item["data_fim"], "%Y-%m-%d").date()
-                    if item.get("data_fim") else limite_legal_atual
-                )
-                # Um término cadastrado nunca amplia o limite legal da etapa atual.
-                limite_atual = min(limite_informado, limite_legal_atual)
+                limite_informado = datetime.strptime(item["data_fim"], "%Y-%m-%d").date() if item.get("data_fim") else (limite_maximo if prorrogado else limite_inicial)
+                limite_etapa = limite_maximo if prorrogado else limite_inicial
+                limite_atual = min(limite_informado, limite_etapa)
             except (TypeError, ValueError):
-                limite_atual = limite_legal_atual
+                limite_atual = limite_maximo if prorrogado else limite_inicial
 
             dias_atual = (limite_atual - hoje).days
             dias_maximo = (limite_maximo - hoje).days
-
             if (item.get("confirmacao_centro") or "") == "ENCERRAMENTO" and hoje <= limite_atual:
                 cor, situacao = "CINZA_AZULADO", "Aguardando desligamento confirmado"
             elif hoje > limite_maximo or hoje > limite_atual:
                 cor, situacao = "VERMELHO", "Prazo encerrado"
-            elif prorrogado and (0 <= dias_atual <= 30 or 0 <= dias_maximo <= 30):
-                cor, situacao = "LARANJA", "Limite máximo próximo"
-            elif not prorrogado and 0 <= dias_atual <= 30:
+            elif prorrogado and (0 <= dias_atual <= alerta_1 or 0 <= dias_maximo <= alerta_1):
+                cor, situacao = "LARANJA", "Limite de vigência próximo"
+            elif not prorrogado and 0 <= dias_atual <= alerta_1:
                 cor, situacao = "AMARELO", "Renovação próxima"
             elif prorrogado:
-                cor, situacao = "AZUL", "Prorrogação confirmada — 12 a 23 meses"
+                cor, situacao = "AZUL", "Prorrogado"
             else:
                 cor, situacao = "VERDE", "Vigência regular"
 
             item.update({
-                "cor_prazo": cor,
-                "situacao_prazo": situacao,
-                "dias_restantes": dias_atual,
+                "cor_prazo": cor, "situacao_prazo": situacao, "dias_restantes": dias_atual,
                 "data_limite_inicial": limite_inicial.isoformat(),
                 "data_limite_maximo": limite_maximo.isoformat(),
                 "data_limite_atual": limite_atual.isoformat(),
                 "dias_ate_limite_maximo": dias_maximo,
+                "alerta_critico": (0 <= dias_atual <= alerta_2) or (prorrogado and 0 <= dias_maximo <= alerta_2),
+                "regra_prazo": regra,
             })
             itens.append(item)
     finally:

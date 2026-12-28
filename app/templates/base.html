@@ -48,7 +48,7 @@
       <a class="nav-link {% if request.endpoint=='main.encaminhamentos' %}active{% endif %}" href="{{ url_for('main.encaminhamentos') }}"><i class="bi bi-envelope-paper"></i> Envios e retornos</a>
       <span class="nav-section">Vínculos</span>
       {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link {% if request.endpoint=='main.pendencias_renovacao' %}active{% endif %}" href="{{ url_for('main.pendencias_renovacao') }}"><i class="bi bi-bell"></i> Pendências de Renovação</a>{% endif %}
-      {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link {% if request.endpoint in ['main.contratos','main.detalhe_contrato'] %}active{% endif %}" href="{{ url_for('main.contratos', modalidade='ESTAGIO') }}"><i class="bi bi-file-earmark-person"></i> Estágios</a>{% endif %}
+      {% if session.get('role') == 'ESTAGIO' %}<a class="nav-link {% if request.endpoint in ['main.contratos','main.detalhe_contrato'] %}active{% endif %}" href="{{ url_for('main.contratos', modalidade='ESTAGIO') }}"><i class="bi bi-file-earmark-person"></i> Estagiários</a>{% endif %}
       {% if session.get('role') == 'BOLSA' %}<a class="nav-link {% if request.endpoint in ['main.contratos','main.detalhe_contrato'] %}active{% endif %}" href="{{ url_for('main.contratos', modalidade='BOLSA') }}"><i class="bi bi-award"></i> Bolsas PROMULTI</a>{% endif %}
       <a class="nav-link {% if request.endpoint=='main.novo_contrato' %}active{% endif %}" href="{{ url_for('main.novo_contrato') }}"><i class="bi bi-plus-circle"></i> Novo vínculo</a>
       <a class="nav-link {% if request.endpoint=='main.vinculos_ativos' %}active{% endif %}" href="{{ url_for('main.vinculos_ativos') }}"><i class="bi bi-person-check"></i> {{ 'Estagiários' if session.get('role')=='ESTAGIO' else 'Bolsistas' }} ativos</a>
@@ -59,7 +59,7 @@
       {% if session.get('role') == 'BOLSA' %}<a class="nav-link" href="{{ url_for('main.exportar_pagamento', modalidade='BOLSA', mes=now_mes) }}"><i class="bi bi-file-earmark-spreadsheet"></i> Pagamento PROMULTI</a>{% endif %}
     </nav>
     {% else %}
-    <nav class="nav flex-column"><span class="nav-section">Acompanhamento</span><a class="nav-link active" href="{{ url_for('main.dashboard') }}"><i class="bi bi-bar-chart-line"></i> Indicadores consolidados</a></nav>
+    <nav class="nav flex-column"><span class="nav-section">Acompanhamento</span><a class="nav-link active" href="{{ url_for('main.dashboard') }}"><i class="bi bi-bar-chart-line"></i> Indicadores consolidados</a><a class="nav-link {% if request.endpoint=='main.regras_prazo' %}active{% endif %}" href="{{ url_for('main.regras_prazo') }}"><i class="bi bi-calendar2-check"></i> Regras de prazo</a></nav>
     {% endif %}
     {% if session.get('username') %}<nav class="nav flex-column mt-2"><span class="nav-section">Conta</span><a class="nav-link {% if request.endpoint=='profile' %}active{% endif %}" href="{{ url_for('profile') }}"><i class="bi bi-person-gear"></i> Meu perfil</a></nav>{% endif %}
   </aside>
