@@ -1794,6 +1794,13 @@ def test_payment_sheet_inline_edits_persist_and_recalculate(tmp_path, monkeypatc
 def test_payment_sheet_inline_edit_is_scoped_to_estagio_role_and_competence(tmp_path, monkeypatch):
     app = build_app(tmp_path, monkeypatch)
     seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,status,valor_bolsa)
+           VALUES (2,1,'BOLSA','2026-02-01','ATIVO',1000)"""
+    )
+    conn.commit()
+    conn.close()
     client = app.test_client()
     with client.session_transaction() as sess:
         sess["role"] = "BOLSA"
