@@ -43,11 +43,19 @@
   <div class="card-body">
     <div class="row g-2">
       {% for processo in processos_abertos %}
-        {% if processo.pendentes %}
+        {% if processo.aguardando %}
         <div class="col-12 col-md-6 col-xl-4">
           <a class="border rounded-3 p-3 h-100 d-block text-decoration-none text-reset" href="{{ url_for('main.encaminhamentos', unidade_id=processo.id, status='EM_ANALISE') }}">
             <div class="fw-semibold">{{ processo.centro }} — {{ processo.nome }}</div>
-            <div class="small text-muted mt-1">{{ processo.pendentes }} aguardando resposta</div>
+            <div class="small text-muted mt-1">{{ processo.aguardando }} aguardando resposta</div>
+          </a>
+        </div>
+        {% endif %}
+        {% if processo.pre_encaminhados %}
+        <div class="col-12 col-md-6 col-xl-4">
+          <a class="border rounded-3 p-3 h-100 d-block text-decoration-none text-reset" href="{{ url_for('main.encaminhamentos', unidade_id=processo.id, status='ENVIADO') }}">
+            <div class="fw-semibold">{{ processo.centro }} — {{ processo.nome }}</div>
+            <div class="small text-muted mt-1">{{ processo.pre_encaminhados }} pré-encaminhado(s)</div>
           </a>
         </div>
         {% endif %}
