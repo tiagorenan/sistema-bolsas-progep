@@ -246,4 +246,14 @@
     </div>
   </div>
 </div>
+{% block scripts %}
+{% if abrir_edicao %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const modal = document.getElementById('modalEditarContrato');
+  if (modal && window.bootstrap) bootstrap.Modal.getOrCreateInstance(modal).show();
+});
+</script>
+{% endif %}
+{% endblock %}
 {% endblock %}
