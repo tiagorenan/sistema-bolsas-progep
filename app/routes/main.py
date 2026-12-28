@@ -147,12 +147,15 @@ def candidatos():
            FROM candidatos cd WHERE cd.modalidade=?"""
     params = [modalidade]
     ultimo_status_sql = "(SELECT e.status FROM encaminhamentos e WHERE e.candidato_id=cd.id ORDER BY e.id DESC LIMIT 1)"
+    possui_vinculo_ativo_sql = "EXISTS (SELECT 1 FROM contratos ct WHERE ct.candidato_id=cd.id AND ct.status='ATIVO')"
     if filtro == "disponiveis":
-        q += f" AND COALESCE({ultimo_status_sql}, '') NOT IN ('ENVIADO','EM_ANALISE','APROVADO')"
+        q += f" AND COALESCE({ultimo_status_sql}, '') NOT IN ('ENVIADO','EM_ANALISE','APROVADO') AND NOT {possui_vinculo_ativo_sql}"
     elif filtro == "encaminhados":
-        q += f" AND COALESCE({ultimo_status_sql}, '') IN ('ENVIADO','EM_ANALISE')"
+        q += f" AND COALESCE({ultimo_status_sql}, '') IN ('ENVIADO','EM_ANALISE') AND NOT {possui_vinculo_ativo_sql}"
     elif filtro == "aprovados":
         q += f" AND COALESCE({ultimo_status_sql}, '') = 'APROVADO'"
+    elif filtro == "todos":
+        q += f" AND COALESCE({ultimo_status_sql}, '') <> 'APROVADO' AND NOT {possui_vinculo_ativo_sql}"
     if cpf:
         q += " AND REPLACE(REPLACE(REPLACE(cd.cpf, '.', ''), '-', ''), '/', '') LIKE ?"
         params.append(f"%{cpf}%")
@@ -210,7 +213,9 @@ def consulta_geral():
     cpf_busca = _normalizar_cpf(request.args.get("cpf", ""))
     pessoa_id = request.args.get("pessoa_id", type=int)
     cpf_detalhe = _normalizar_cpf(request.args.get("cpf_detalhe", ""))
-    rows = conn.execute("SELECT * FROM candidatos ORDER BY nome COLLATE NOCASE, data_inscricao DESC").fetchall()
+    modalidade_usuario = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else "ESTAGIO"
+    rows = conn.execute("SELECT * FROM candidatos WHERE modalidade=? ORDER BY nome COLLATE NOCASE, data_inscricao DESC",
+                        (modalidade_usuario,)).fetchall()
     agrupadas = {}
     for row in rows:
         item = dict(row)
@@ -230,10 +235,10 @@ def consulta_geral():
     if cpf_detalhe or pessoa_id:
         if cpf_detalhe:
             inscricoes = [dict(r) for r in conn.execute(
-                "SELECT * FROM candidatos WHERE REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','')=? ORDER BY data_inscricao",
-                (cpf_detalhe,)).fetchall()]
+                "SELECT * FROM candidatos WHERE modalidade=? AND REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','')=? ORDER BY data_inscricao",
+                (modalidade_usuario, cpf_detalhe)).fetchall()]
         else:
-            inscricoes = [dict(r) for r in conn.execute("SELECT * FROM candidatos WHERE id=?", (pessoa_id,)).fetchall()]
+            inscricoes = [dict(r) for r in conn.execute("SELECT * FROM candidatos WHERE id=? AND modalidade=?", (pessoa_id, modalidade_usuario)).fetchall()]
         if inscricoes:
             selecionada = inscricoes[0]
             ids = [r["id"] for r in inscricoes]
@@ -300,7 +305,7 @@ def consulta_geral():
     conn.close()
     return render_template("consulta_geral.html", pessoas=pessoas, termo_nome=termo_nome,
                            cpf_busca=request.args.get("cpf", ""), selecionada=selecionada,
-                           inscricoes=inscricoes, timeline=timeline)
+                           inscricoes=inscricoes, timeline=timeline, modalidade=modalidade_usuario)
 
 
 # --- CONTRATOS ---
