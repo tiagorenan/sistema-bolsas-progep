@@ -1846,3 +1846,107 @@ def test_contract_list_edit_opens_full_contract_editor_for_both_roles(tmp_path, 
     bolsa = client.get(f"/contratos/{bolsa_id}?editar=1")
     assert bolsa.status_code == 200
     assert b"Editar dados do contrato" in bolsa.data
+
+
+
+def test_payment_competence_is_saved_closed_and_immutable(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        ESTAGIO_USERNAME="estagio",
+        ESTAGIO_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    client = app.test_client()
+    login(client, "ESTAGIO", "estagio")
+
+    preview = client.get("/pagamento/estagios?mes=2026-12")
+    assert preview.status_code == 200
+    assert b"Hist\xc3\xb3rico de Pagamentos" in preview.data
+    assert b'name="registro_1__retroativo" value="0"' in preview.data
+
+    values = {
+        "mes": "2026-12",
+        "registro_1__valor_bolsa": "950.00",
+        "registro_1__aux_transporte": "180.00",
+        "registro_1__retroativo": "75.50",
+        "registro_1__obs_retroativo": "Diferença referente a outubro",
+        "registro_1__banco": "Banco Teste",
+        "registro_1__agencia": "1234",
+        "registro_1__conta": "56789-0",
+        "registro_1__processo": "23000.000001/2026-01",
+    }
+    response = client.post("/pagamento/estagios/fechar", data=values)
+    assert response.status_code == 302
+
+    conn = models.get_conn()
+    saved = conn.execute(
+        "SELECT * FROM pagamentos WHERE contrato_id=1 AND competencia='2026-12'"
+    ).fetchone()
+    assert saved["status"] == "FECHADO"
+    assert float(saved["valor_bolsa"]) == 950.00
+    assert float(saved["valor_transporte"]) == 180.00
+    assert float(saved["valor_retroativo"]) == 75.50
+    conn.close()
+
+    values["registro_1__valor_bolsa"] = "1200.00"
+    client.post("/pagamento/estagios/salvar", data=values)
+    conn = models.get_conn()
+    saved = conn.execute(
+        "SELECT valor_bolsa,status FROM pagamentos WHERE contrato_id=1 AND competencia='2026-12'"
+    ).fetchone()
+    assert float(saved["valor_bolsa"]) == 950.00
+    assert saved["status"] == "FECHADO"
+    conn.close()
+
+    old_month = client.get("/pagamento/estagios?mes=2026-11")
+    assert old_month.status_code == 200
+    assert b'name="registro_1__retroativo" value="0"' in old_month.data
+
+
+def test_bolsa_payment_workspace_and_manager_reopen(tmp_path, monkeypatch):
+    app = build_app(
+        tmp_path, monkeypatch,
+        BOLSA_USERNAME="bolsa",
+        BOLSA_PASSWORD_HASH=generate_password_hash("test-password"),
+        GESTOR_USERNAME="gestor",
+        GESTOR_PASSWORD_HASH=generate_password_hash("test-password"),
+    )
+    seed_records()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO contratos
+           (candidato_id,unidade_id,modalidade,data_inicio,status,valor_bolsa)
+           VALUES (2,1,'BOLSA','2026-02-01','ATIVO',700)"""
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    login(client, "BOLSA", "bolsa")
+    assert client.get("/pagamento/bolsas?mes=2026-12").status_code == 200
+    closed = client.post("/pagamento/bolsas/fechar", data={
+        "mes": "2026-12",
+        "registro_2__valor_bolsa": "700.00",
+        "registro_2__aux_transporte": "0",
+        "registro_2__retroativo": "0",
+        "registro_2__obs_retroativo": "",
+        "registro_2__banco": "Banco",
+        "registro_2__agencia": "1",
+        "registro_2__conta": "2",
+        "registro_2__processo": "PROC-1",
+    })
+    assert closed.status_code == 302
+    conn = models.get_conn()
+    payment = conn.execute("SELECT id,status FROM pagamentos WHERE contrato_id=2").fetchone()
+    payment_id = payment["id"]
+    assert payment["status"] == "FECHADO"
+    conn.close()
+
+    client.post("/logout")
+    login(client, "GESTOR", "gestor")
+    reopened = client.post(f"/pagamentos/{payment_id}/reabrir")
+    assert reopened.status_code == 302
+    conn = models.get_conn()
+    payment = conn.execute("SELECT status FROM pagamentos WHERE id=?", (payment_id,)).fetchone()
+    assert payment["status"] == "PREVIA"
+    conn.close()
