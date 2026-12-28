@@ -768,6 +768,43 @@ def unidades():
     conn.close()
     return render_template("unidades.html", lista=lista, vagas=vagas, modalidade=role)
 
+@main_bp.route("/unidades/<int:uid>/editar-dados", methods=["POST"])
+def editar_dados_unidade(uid):
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA"):
+        abort(403)
+    f = request.form
+    centro = f.get("centro", "").strip().upper()
+    nome = f.get("nome", "").strip()
+    responsavel = f.get("responsavel_nome", "").strip()
+    email = f.get("responsavel_email", "").strip()
+    if not centro or not nome:
+        flash("Informe o centro/órgão e o nome do departamento/unidade.", "danger")
+        return redirect(url_for("main.unidades"))
+    if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        flash("Informe um e-mail válido para o responsável.", "danger")
+        return redirect(url_for("main.unidades"))
+    conn = get_conn()
+    try:
+        cursor = conn.execute("""
+            UPDATE unidades SET centro=?,nome=?,responsavel_nome=?,responsavel_email=?
+            WHERE id=?
+        """, (centro, nome, responsavel or None, email or None, uid))
+        if cursor.rowcount == 0:
+            abort(404)
+        conn.commit()
+        flash("Centro, departamento e contatos atualizados com sucesso.", "success")
+    except Exception as exc:
+        conn.rollback()
+        if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+            flash("Já existe um departamento com esse nome neste centro.", "danger")
+        else:
+            flash("Não foi possível atualizar os dados do departamento.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.unidades"))
+
+
 @main_bp.route("/unidades/editar/<int:uid>", methods=["POST"])
 def editar_unidade(uid):
     role = session.get("role")
