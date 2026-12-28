@@ -35,12 +35,28 @@
   </div>
 </div>
 
-<div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-hourglass-split me-2 text-primary"></i>Processos seletivos em andamento</span><a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.encaminhamentos') }}">Ver todos</a></div><div class="card-body">
-{% if processos_em_andamento %}<div class="row g-2">{% for item in processos_em_andamento %}
-{% if item.aguardando %}<div class="col-12 col-md-6 col-xl-4"><a class="border rounded-3 p-3 h-100 d-block text-decoration-none text-reset" href="{{ url_for('main.encaminhamentos',uid=item.id,status='EM_ANALISE') }}"><strong>{{ item.centro }} — {{ item.nome }}</strong><div class="small text-muted">{{ item.aguardando }} aguardando resposta</div></a></div>{% endif %}
-{% if item.pre_encaminhados %}<div class="col-12 col-md-6 col-xl-4"><a class="border rounded-3 p-3 h-100 d-block text-decoration-none text-reset" href="{{ url_for('main.encaminhamentos',uid=item.id,status='ENVIADO') }}"><strong>{{ item.centro }} — {{ item.nome }}</strong><div class="small text-muted">{{ item.pre_encaminhados }} pré-encaminhado(s)</div></a></div>{% endif %}
-{% if item.vagas_abertas %}<div class="col-12 col-md-6 col-xl-4"><a class="border rounded-3 p-3 h-100 d-block text-decoration-none text-reset" href="{{ url_for('main.encaminhamentos',uid=item.id,status='VAGAS_ABERTAS') }}"><strong>{{ item.centro }} — {{ item.nome }}</strong><div class="small text-muted">{{ item.vagas_abertas }} vaga(s) em aberto</div></a></div>{% endif %}
-{% endfor %}</div>{% else %}<p class="text-muted mb-0">Não há processos seletivos ou vagas em aberto no momento.</p>{% endif %}</div></div>
+<div class="card mb-3 border-primary">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-briefcase-fill me-2 text-primary"></i><strong>Vagas em andamento</strong></span>
+    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.unidades') }}">Gerenciar vagas</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>ID</th><th>Centro / Departamento</th><th>Descrição</th><th>Status</th><th>Ação</th></tr></thead>
+      <tbody>
+      {% for vaga in vagas_em_andamento %}
+        <tr>
+          <td class="fw-semibold">#{{ vaga.id }}</td>
+          <td><strong>{{ vaga.centro }}</strong><div class="small text-muted">{{ vaga.departamento }}</div></td>
+          <td>{{ vaga.descricao or '—' }}</td>
+          <td>{% if vaga.status == 'ABERTA' %}<span class="badge text-bg-success">Aberta</span>{% else %}<span class="badge text-bg-warning">Em seleção</span>{% endif %}</td>
+          <td><a class="btn btn-sm btn-ufpe text-nowrap" href="{{ url_for('main.candidatos', vaga_id=vaga.id) }}">Encaminhar candidatos</a></td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="text-center text-muted py-4">Não há vagas abertas ou em seleção no momento.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 
 <div class="card mb-3">
   <div class="card-header d-flex justify-content-between align-items-center">
