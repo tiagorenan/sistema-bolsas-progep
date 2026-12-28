@@ -753,6 +753,9 @@ def test_fake_cpf_candidate_can_be_pre_forwarded_and_rejected_back_to_queue(tmp_
         """INSERT INTO candidatos (nome,cpf,curso,periodo,email,modalidade,data_inscricao)
            VALUES ('Candidato Teste','00000000000','Computação','3º','teste@example.com','ESTAGIO','2026-12-01')"""
     )
+    conn.execute(
+        "INSERT INTO vagas (unidade_id,modalidade,status,descricao) VALUES (1,'ESTAGIO','ABERTA','Vaga de testes')"
+    )
     conn.commit()
     conn.close()
 
@@ -760,8 +763,10 @@ def test_fake_cpf_candidate_can_be_pre_forwarded_and_rejected_back_to_queue(tmp_
     login(client, "ESTAGIO", "estagio")
     page = client.get("/candidatos")
     assert b"Candidato Teste" in page.data
+    assert b"[#1] CCEN" in page.data
+    assert b"Selecione uma vaga" in page.data
     forwarded = client.post("/candidatos/encaminhar", data={
-        "candidato_id": "3", "unidade_id": "1",
+        "candidato_id": "3", "vaga_id": "1",
     })
     assert forwarded.status_code == 302
     assert client.get("/candidatos").data.find(b"Candidato Teste") == -1
@@ -773,6 +778,8 @@ def test_fake_cpf_candidate_can_be_pre_forwarded_and_rejected_back_to_queue(tmp_
     ).fetchone()
     conn.close()
     assert encaminhamento["status"] == "ENVIADO"
+    vacancy = conn.execute("SELECT status FROM vagas WHERE id=1").fetchone()
+    assert vacancy["status"] == "EM_SELECAO"
 
     rejected = client.post(f"/encaminhamentos/{encaminhamento['id']}/status", data={
         "status": "REJEITADO", "observacao": "Sem vaga neste momento",
