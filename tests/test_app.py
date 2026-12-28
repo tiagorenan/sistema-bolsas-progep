@@ -754,8 +754,12 @@ def test_fake_cpf_candidate_can_be_pre_forwarded_and_rejected_back_to_queue(tmp_
            VALUES ('Candidato Teste','00000000000','Computação','3º','teste@example.com','ESTAGIO','2026-12-01')"""
     )
     candidate_id = candidate.lastrowid
+    unit = conn.execute(
+        "SELECT id FROM unidades WHERE centro='CCEN' AND nome='Setor de Testes' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
     vacancy = conn.execute(
-        "INSERT INTO vagas (unidade_id,modalidade,status,descricao) VALUES (1,'ESTAGIO','ABERTA','Vaga de testes')"
+        "INSERT INTO vagas (unidade_id,modalidade,status,descricao) VALUES (?,'ESTAGIO','ABERTA','Vaga de testes')",
+        (unit["id"],),
     )
     vacancy_id = vacancy.lastrowid
     conn.commit()
