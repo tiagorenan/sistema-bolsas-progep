@@ -1512,10 +1512,6 @@ def test_consulta_geral_lists_people_alphabetically_and_opens_cpf_dossier(tmp_pa
     assert b"Aguardando resposta" in dossier.data
     assert b"Perfil n" in dossier.data
     assert "Vínculo de estágio / bolsa".encode() in dossier.data
-    manager_app = build_app(tmp_path / "manager", monkeypatch,
-        GESTOR_USERNAME="gestor",
-        GESTOR_PASSWORD_HASH=generate_password_hash("test-password"))
-    manager_client = manager_app.test_client()
-    with manager_client.session_transaction() as sess:
+    with client.session_transaction() as sess:
         sess["role"] = "GESTOR"
-    assert manager_client.get("/consulta-geral").status_code == 403
+    assert client.get("/consulta-geral").status_code == 403
