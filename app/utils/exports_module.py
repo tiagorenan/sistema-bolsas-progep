@@ -6,6 +6,7 @@ Módulo de exportação:
 """
 import os
 import io
+import re
 from datetime import datetime
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
