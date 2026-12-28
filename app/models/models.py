@@ -301,6 +301,19 @@ def init_db():
     from ..data.unidades_promulti import seed_unidades_promulti
     seed_unidades_promulti(conn)
 
+    # CPFs distintos para os três registros fictícios da demonstração.
+    # A migração só altera os CPFs-placeholder zerados, preservando dados reais.
+    cpfs_demo = {
+        "Ana Exemplo": "90000000001",
+        "Bruno Modelo": "90000000002",
+        "Carla Teste": "90000000003",
+    }
+    for nome_demo, cpf_demo in cpfs_demo.items():
+        c.execute("""UPDATE candidatos SET cpf=?
+            WHERE LOWER(nome)=LOWER(?)
+              AND REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','')='00000000000'""",
+            (cpf_demo, nome_demo))
+
     if os.environ.get("DATABASE_URL"):
         c.execute("ALTER TABLE public.usuarios_sistema ENABLE ROW LEVEL SECURITY")
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.usuarios_sistema FROM anon, authenticated")
