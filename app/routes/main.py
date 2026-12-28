@@ -375,9 +375,9 @@ def importar_contratos_legados():
                 else:
                     cur = conn.execute("""
                         INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao,email,contatos)
-                        VALUES (?,?,?,?,?,?,?)
+                        VALUES (?,?,?,?,?,?,?) RETURNING id
                     """, (nome, cpf, curso, modalidade, inicio.isoformat(), mapped.get("email") or None, mapped.get("contatos") or None))
-                    candidato_id = cur.lastrowid
+                    candidato_id = cur.fetchone()["id"]
                 exists = conn.execute("""
                     SELECT id FROM contratos WHERE candidato_id=? AND modalidade=? AND data_inicio=?
                 """, (candidato_id, modalidade, inicio.isoformat())).fetchone()
