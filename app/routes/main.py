@@ -248,7 +248,10 @@ def consulta_geral():
                 WHERE e.candidato_id IN ({placeholders})
                 ORDER BY COALESCE(e.data_resposta,e.data_envio),e.id
             """, ids).fetchall()
+            rejeicoes_em_encaminhamentos = set()
             for e in encaminhamentos:
+                if e["status"] == "REJEITADO":
+                    rejeicoes_em_encaminhamentos.add((e["candidato_id"], e["unidade_id"], e["data_resposta"]))
                 status_label = {"ENVIADO":"Pré-encaminhado","EM_ANALISE":"Aguardando resposta",
                                 "APROVADO":"Aprovado","REJEITADO":"Rejeitado","DESISTIU":"Desistiu"}.get(e["status"], e["status"])
                 timeline.append({
@@ -278,6 +281,8 @@ def consulta_geral():
                 ORDER BY r.data_rejeicao,r.id
             """, ids).fetchall()
             for r in rejeicoes:
+                if (r["candidato_id"], r["unidade_id"], r["data_rejeicao"]) in rejeicoes_em_encaminhamentos:
+                    continue
                 timeline.append({
                     "data": r["data_rejeicao"], "tipo": "Registro de rejeição",
                     "titulo": "Rejeitado", "local": f"{r['centro']} — {r['unidade']}",
