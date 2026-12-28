@@ -1279,8 +1279,8 @@ def salvar_dados_folha_estagios():
                             convertido = float(bruto.replace(",", "."))
                         except ValueError:
                             raise ValueError("Informe valores monetários válidos.")
-                        if convertido < 0:
-                            raise ValueError("Os valores de pagamento não podem ser negativos.")
+                        if not (0 <= convertido < float("inf")):
+                            raise ValueError("Informe valores monetários finitos e não negativos.")
                     else:
                         convertido = None if campo == "aux_transporte" else 0
                 else:
