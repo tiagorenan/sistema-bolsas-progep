@@ -1370,9 +1370,9 @@ def test_demo_candidates_receive_distinct_fake_cpfs_on_database_init(tmp_path, m
     build_app(tmp_path, monkeypatch)
     conn = models.get_conn()
     for nome, curso in (
-        ("Ana Exemplo", "Curso DEMO A"),
-        ("Bruno Modelo", "Curso DEMO B"),
-        ("Carla Teste", "Curso DEMO C"),
+        ("Ana Exemplo DEMO", "Curso DEMO A"),
+        ("Bruno Modelo DEMO", "Curso DEMO B"),
+        ("Carla Teste DEMO", "Curso DEMO C"),
     ):
         conn.execute(
             """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
@@ -1387,14 +1387,14 @@ def test_demo_candidates_receive_distinct_fake_cpfs_on_database_init(tmp_path, m
     cpfs = {
         row["nome"]: row["cpf"]
         for row in conn.execute(
-            "SELECT nome,cpf FROM candidatos WHERE nome IN ('Ana Exemplo','Bruno Modelo','Carla Teste')"
+            "SELECT nome,cpf FROM candidatos WHERE nome IN ('Ana Exemplo DEMO','Bruno Modelo DEMO','Carla Teste DEMO')"
         ).fetchall()
     }
     conn.close()
     assert cpfs == {
-        "Ana Exemplo": "11111111111",
-        "Bruno Modelo": "22222222222",
-        "Carla Teste": "33333333333",
+        "Ana Exemplo DEMO": "11111111111",
+        "Bruno Modelo DEMO": "22222222222",
+        "Carla Teste DEMO": "33333333333",
     }
     assert len(set(cpfs.values())) == 3
 
