@@ -252,7 +252,9 @@ def editar_estagiario_rapido(cid):
         flash("Não foi possível atualizar o vínculo. Confira os dados informados.", "danger")
     finally:
         conn.close()
-    return redirect(url_for("main.contratos", modalidade="ESTAGIO", status="ENCERRADO" if f.get("status_vinculo") in ("CANCELADO", "DESLIGADO") else "ATIVO"))
+    if f.get("status_vinculo") in ("CANCELADO", "DESLIGADO"):
+        return redirect(url_for("main.contratos_encerrados"))
+    return redirect(url_for("main.contratos", modalidade="ESTAGIO", status="ATIVO"))
 
 
 @main_bp.route("/contratos/importar", methods=["POST"])
@@ -284,7 +286,8 @@ def importar_contratos_legados():
         "valor_bolsa": {"bolsa", "valorbolsa", "valor", "valordabolsa"},
         "aux_transporte": {"auxiliotransporte", "auxtransporte", "transporte", "valorauxiliotransporte"},
         "banco": {"banco"}, "agencia": {"agencia"}, "conta": {"conta", "contacorrente"},
-        "retroativo": {"retroativo"}, "processo": {"processo", "processoadmissional", "numeroprocesso"},
+        "retroativo": {"retroativo"}, "obs_retroativo": {"obsretroativo", "observacaoretroativo"},
+        "processo": {"processo", "processoadmissional", "numeroprocesso"},
         "email": {"email", "enderecoemail"}, "contatos": {"contato", "telefone", "celular", "whatsapp"},
         "prorrogado": {"prorrogado", "renovacao", "aditivo"},
     }
@@ -294,6 +297,8 @@ def importar_contratos_legados():
             return ""
         if isinstance(value, (datetime, date)):
             return value.strftime("%Y-%m-%d")
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
         return str(value).strip()
     def parse_date(value):
         if not value:
