@@ -7,6 +7,30 @@
   <p>Cadastre centros e departamentos, defina o limite de vagas da sua área e acompanhe a situação de cada vaga.</p>
 </div>
 
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-list-task me-2"></i>Vagas de {{ 'Estágio' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}</span>
+    <span class="badge text-bg-light">{{ vagas|length }} vaga(s)</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover">
+      <thead><tr><th>ID</th><th>Centro / departamento</th><th>Descrição</th><th>Status</th><th>Ação</th></tr></thead>
+      <tbody>
+      {% for v in vagas %}
+        <tr>
+          <td>#{{ v.id }}</td><td><strong>{{ v.centro }}</strong><br><small class="text-muted">{{ v.unidade_nome }}</small></td>
+          <td>{{ v.descricao or '—' }}</td>
+          <td><span class="badge {% if v.status == 'ABERTA' %}text-bg-success{% elif v.status == 'EM_SELECAO' %}text-bg-warning{% else %}text-bg-secondary{% endif %}">{{ {'ABERTA':'Aberta','EM_SELECAO':'Em seleção','OCUPADA':'Ocupada'}.get(v.status, v.status) }}</span></td>
+          <td>
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalVaga{{ v.id }}">Atualizar</button>
+          </td>
+        </tr>
+      {% else %}<tr><td colspan="5" class="text-center text-muted py-4">Nenhuma vaga cadastrada para esta modalidade.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
 <div class="row g-3 mb-4">
   <div class="col-12 col-xl-5">
     <div class="card h-100">
@@ -85,29 +109,7 @@
   </div>
 </div>
 
-<div class="card">
-  <div class="card-header d-flex justify-content-between align-items-center">
-    <span><i class="bi bi-list-task me-2"></i>Vagas de {{ 'Estágio' if modalidade == 'ESTAGIO' else 'Bolsas PROMULTI' }}</span>
-    <span class="badge text-bg-light">{{ vagas|length }} vaga(s)</span>
-  </div>
-  <div class="table-responsive">
-    <table class="table table-hover">
-      <thead><tr><th>ID</th><th>Centro / departamento</th><th>Descrição</th><th>Status</th><th>Ação</th></tr></thead>
-      <tbody>
-      {% for v in vagas %}
-        <tr>
-          <td>#{{ v.id }}</td><td><strong>{{ v.centro }}</strong><br><small class="text-muted">{{ v.unidade_nome }}</small></td>
-          <td>{{ v.descricao or '—' }}</td>
-          <td><span class="badge {% if v.status == 'ABERTA' %}text-bg-success{% elif v.status == 'EM_SELECAO' %}text-bg-warning{% else %}text-bg-secondary{% endif %}">{{ {'ABERTA':'Aberta','EM_SELECAO':'Em seleção','OCUPADA':'Ocupada'}.get(v.status, v.status) }}</span></td>
-          <td>
-            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalVaga{{ v.id }}">Atualizar</button>
-          </td>
-        </tr>
-      {% else %}<tr><td colspan="5" class="text-center text-muted py-4">Nenhuma vaga cadastrada para esta modalidade.</td></tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
+
 
 
 {% for u in lista %}
