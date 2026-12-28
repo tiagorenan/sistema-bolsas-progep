@@ -47,6 +47,7 @@
   </div>
 </div>
 
+{% if modalidade == 'ESTAGIO' %}{% set tipo_exclusao = 'contrato_ativo' %}{% include "_exclusao_controlada.html" %}{% endif %}
 <div class="card">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span>{{ lista|length }} vínculo(s)</span>
@@ -54,10 +55,11 @@
   </div>
   <div class="table-responsive">
     <table class="table table-hover mb-0">
-      <thead class="table-light"><tr><th>Nome / CPF</th><th>Curso</th><th>Unidade / Centro</th><th>Início</th><th>Vigência atual</th><th>Limite máximo</th><th>Alerta de prazo</th><th>Bolsa</th><th>Transp.</th><th>Status</th><th>Ações</th></tr></thead>
+      <thead class="table-light"><tr>{% if modalidade == 'ESTAGIO' %}<th>Selecionar</th>{% endif %}<th>Nome / CPF</th><th>Curso</th><th>Unidade / Centro</th><th>Início</th><th>Vigência atual</th><th>Limite máximo</th><th>Alerta de prazo</th><th>Bolsa</th><th>Transp.</th><th>Status</th><th>Ações</th></tr></thead>
       <tbody>
       {% for ct in lista %}
         <tr>
+          {% if modalidade == 'ESTAGIO' %}<td><input class="form-check-input js-delete-record" type="checkbox" value="{{ ct.id }}" data-date="{{ ct.data_inicio or '' }}" aria-label="Selecionar contrato de {{ ct.nome }}"></td>{% endif %}
           <td><strong>{{ ct.nome }}</strong><br><small class="text-muted">{{ ct.cpf|cpf }}</small></td>
           <td>{{ ct.curso }}</td><td>{{ ct.unidade }}<br><small class="text-muted">{{ ct.centro }}</small></td>
           <td>{{ ct.data_inicio|fmt_date }}</td><td>{{ ct.data_limite_atual|fmt_date }}</td><td>{{ ct.data_limite_maximo|fmt_date }}</td>
@@ -78,7 +80,7 @@
             {% if ct.status == 'ATIVO' %}<button class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalEncerrar{{ ct.id }}" title="Encerrar"><i class="bi bi-x-circle"></i></button>{% endif %}
           </td>
         </tr>
-      {% else %}<tr><td colspan="11" class="text-center text-muted py-4">Nenhum vínculo encontrado.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="{{ 12 if modalidade == 'ESTAGIO' else 11 }}" class="text-center text-muted py-4">Nenhum vínculo encontrado.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

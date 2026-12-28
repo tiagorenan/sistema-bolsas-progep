@@ -1,6 +1,7 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, abort, session
 import os, re, openpyxl
 from datetime import datetime, date, date
+from werkzeug.security import check_password_hash
 
 # Importações dos módulos auxiliares
 from ..models.models import (get_conn, calcular_alertas, calcular_prazos, obter_regra_prazo, _adicionar_meses, cpf_ativo_em_outro_setor, vagas_disponiveis)
@@ -130,9 +131,12 @@ def consulta_geral():
     for row in registros:
         item=dict(row); key=_normalizar_cpf(item.get("cpf")) or f"sem-cpf-{item['id']}"
         if termo and ((cpf_termo and cpf_termo not in key) or (not cpf_termo and termo.casefold() not in (item.get("nome") or "").casefold())): continue
-        if key not in pessoas: pessoas[key]={"cpf":key,"nome":item.get("nome") or "","curso":item.get("curso") or "",
-          "email":item.get("email") or "","contatos":item.get("contatos") or "","candidaturas":0}
+        if key not in pessoas: pessoas[key]={"cpf":key,"id":item["id"],"nome":item.get("nome") or "","curso":item.get("curso") or "",
+          "email":item.get("email") or "","contatos":item.get("contatos") or "","candidaturas":0,
+          "data_registro":item.get("data_inscricao") or ""}
         p=pessoas[key]; p["candidaturas"]+=1
+        if item.get("data_inscricao") and (not p.get("data_registro") or item["data_inscricao"]<p["data_registro"]):
+            p["data_registro"]=item["data_inscricao"]
         if not p["email"] and item.get("email"): p["email"]=item["email"]
         if not p["contatos"] and item.get("contatos"): p["contatos"]=item["contatos"]
     conn.close()
@@ -1831,3 +1835,142 @@ def contratos_encerrados():
     rows=conn.execute(q+" ORDER BY ct.data_termino DESC,cd.nome",params).fetchall()
     conn.close()
     return render_template("contratos_encerrados.html",lista=rows,cpf_sel=request.args.get("cpf",""),nome_sel=nome,modalidade=modalidade)
+
+# --- EXCLUSÃO CONTROLADA DE REGISTROS ---
+@main_bp.route("/registros/excluir", methods=["POST"])
+def excluir_registros():
+    role = session.get("role")
+    if role not in ("ESTAGIO", "BOLSA", "GESTOR"):
+        abort(403)
+
+    modalidade = request.form.get("modalidade", "").upper() if role == "GESTOR" else role
+    if modalidade not in ("ESTAGIO", "BOLSA"):
+        abort(400)
+    tipo = request.form.get("tipo", "")
+    destinos = {
+        "pessoa": url_for("main.consulta_geral"),
+        "candidato": url_for("main.candidatos"),
+        "contrato_ativo": url_for("main.contratos", modalidade=modalidade),
+        "contrato_encerrado": url_for("main.contratos_encerrados"),
+    }
+    destino = destinos.get(tipo, url_for("main.dashboard"))
+    ids_brutos = request.form.getlist("ids")
+    senha_admin = request.form.get("senha_administrador", "")
+    if not senha_admin:
+        flash("Informe a senha do Administrador Geral para confirmar a exclusão.", "danger")
+        return redirect(destino)
+    if not ids_brutos or len(ids_brutos) > 500:
+        flash("Selecione ao menos um registro (limite de 500 por operação).", "warning")
+        return redirect(destino)
+
+    conn = get_conn()
+    try:
+        admin = conn.execute(
+            "SELECT password_hash FROM usuarios_sistema WHERE role='GESTOR'"
+        ).fetchone()
+        if not admin or not check_password_hash(admin["password_hash"], senha_admin):
+            conn.rollback()
+            flash("Senha do Administrador Geral incorreta. Nenhum registro foi excluído.", "danger")
+            return redirect(destino)
+
+        candidate_ids = []
+        contract_ids = []
+        if tipo == "pessoa":
+            cpfs = sorted({_normalizar_cpf(value) for value in ids_brutos if not value.startswith("id:")})
+            cpfs = [value for value in cpfs if len(value) == 11]
+            explicit_ids = sorted({int(value[3:]) for value in ids_brutos
+                                   if value.startswith("id:") and value[3:].isdigit() and int(value[3:]) > 0})
+            if not cpfs and not explicit_ids:
+                flash("A seleção não contém CPFs ou registros válidos.", "warning")
+                return redirect(destino)
+            candidate_ids = []
+            if cpfs:
+                marks = ",".join("?" for _ in cpfs)
+                rows = conn.execute(
+                    "SELECT id FROM candidatos WHERE modalidade=? AND "
+                    "REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','') IN (" + marks + ")",
+                    (modalidade, *cpfs),
+                ).fetchall()
+                candidate_ids.extend(int(row["id"]) for row in rows)
+            if explicit_ids:
+                marks = ",".join("?" for _ in explicit_ids)
+                rows = conn.execute(
+                    f"SELECT id FROM candidatos WHERE modalidade=? AND id IN ({marks})",
+                    (modalidade, *explicit_ids),
+                ).fetchall()
+                candidate_ids.extend(int(row["id"]) for row in rows)
+            candidate_ids = sorted(set(candidate_ids))
+            tipo_log = "pessoas_consulta_geral"
+        elif tipo == "candidato":
+            selected = sorted({int(value) for value in ids_brutos if value.isdigit() and int(value) > 0})
+            if not selected:
+                flash("Seleção de candidatos inválida.", "warning")
+                return redirect(destino)
+            marks = ",".join("?" for _ in selected)
+            rows = conn.execute(
+                f"SELECT id FROM candidatos WHERE modalidade=? AND id IN ({marks})",
+                (modalidade, *selected),
+            ).fetchall()
+            candidate_ids = [int(row["id"]) for row in rows]
+            tipo_log = "candidatos"
+        elif tipo in ("contrato_ativo", "contrato_encerrado"):
+            selected = sorted({int(value) for value in ids_brutos if value.isdigit() and int(value) > 0})
+            if not selected:
+                flash("Seleção de contratos inválida.", "warning")
+                return redirect(destino)
+            expected_status = "ATIVO" if tipo == "contrato_ativo" else "ENCERRADO"
+            marks = ",".join("?" for _ in selected)
+            rows = conn.execute(
+                f"SELECT id FROM contratos WHERE modalidade=? AND status=? AND id IN ({marks})",
+                (modalidade, expected_status, *selected),
+            ).fetchall()
+            contract_ids = [int(row["id"]) for row in rows]
+            tipo_log = "contratos_ativos" if tipo == "contrato_ativo" else "contratos_encerrados"
+        else:
+            abort(400)
+
+        if tipo in ("pessoa", "candidato"):
+            if not candidate_ids:
+                flash("Nenhum registro elegível foi encontrado para exclusão.", "warning")
+                return redirect(destino)
+            marks = ",".join("?" for _ in candidate_ids)
+            linked = conn.execute(
+                f"SELECT id FROM contratos WHERE modalidade=? AND candidato_id IN ({marks})",
+                (modalidade, *candidate_ids),
+            ).fetchall()
+            contract_ids = [int(row["id"]) for row in linked]
+        elif not contract_ids:
+            flash("Nenhum contrato elegível foi encontrado para exclusão.", "warning")
+            return redirect(destino)
+
+        # Remove primeiro os dependentes para respeitar as chaves estrangeiras.
+        if contract_ids:
+            marks = ",".join("?" for _ in contract_ids)
+            conn.execute(f"DELETE FROM frequencias WHERE contrato_id IN ({marks})", contract_ids)
+            conn.execute(f"DELETE FROM avisos_renovacao WHERE contrato_id IN ({marks})", contract_ids)
+            conn.execute(f"DELETE FROM contratos WHERE id IN ({marks})", contract_ids)
+
+        if candidate_ids:
+            marks = ",".join("?" for _ in candidate_ids)
+            conn.execute(f"DELETE FROM encaminhamentos WHERE candidato_id IN ({marks})", candidate_ids)
+            conn.execute(f"DELETE FROM rejeicoes WHERE candidato_id IN ({marks})", candidate_ids)
+            conn.execute(f"DELETE FROM convocacoes WHERE candidato_id IN ({marks})", candidate_ids)
+            conn.execute(f"DELETE FROM candidatos WHERE id IN ({marks})", candidate_ids)
+
+        quantidade = len(candidate_ids) if candidate_ids else len(contract_ids)
+        conn.execute(
+            """INSERT INTO logs_exclusao
+               (usuario_executor, role_executor, tipo_registro, quantidade_excluida)
+               VALUES (?, ?, ?, ?)""",
+            (session.get("display_name") or session.get("username") or "Usuário", role, tipo_log, quantidade),
+        )
+        conn.commit()
+        flash(f"Exclusão concluída: {quantidade} registro(s) removido(s).", "success")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível concluir a exclusão. Nenhum registro foi removido.", "danger")
+    finally:
+        conn.close()
+
+    return redirect(destino)
+

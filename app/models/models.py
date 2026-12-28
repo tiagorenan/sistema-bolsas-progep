@@ -110,6 +110,16 @@ def init_db():
         used_at      TEXT
     )""")
 
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS logs_exclusao (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ocorrido_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        usuario_executor TEXT NOT NULL,
+        role_executor TEXT NOT NULL,
+        tipo_registro TEXT NOT NULL,
+        quantidade_excluida INTEGER NOT NULL
+    )""")
+
     # ── Unidades e vagas ──────────────────────────────────────────────
     c.execute("""
     CREATE TABLE IF NOT EXISTS unidades (
@@ -304,15 +314,15 @@ def init_db():
     # CPFs distintos para os três registros fictícios da demonstração.
     # A migração só altera os CPFs-placeholder zerados, preservando dados reais.
     cpfs_demo = {
-        "Ana Exemplo": "90000000001",
-        "Bruno Modelo": "90000000002",
-        "Carla Teste": "90000000003",
+        "Ana Exemplo": ("11111111111", ("00000000000", "90000000001")),
+        "Bruno Modelo": ("22222222222", ("00000000000", "90000000002")),
+        "Carla Teste": ("33333333333", ("00000000000", "90000000003")),
     }
-    for nome_demo, cpf_demo in cpfs_demo.items():
+    for nome_demo, (cpf_demo, placeholders) in cpfs_demo.items():
         c.execute("""UPDATE candidatos SET cpf=?
-            WHERE LOWER(nome)=LOWER(?)
-              AND REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','')='00000000000'""",
-            (cpf_demo, nome_demo))
+            WHERE LOWER(nome) LIKE LOWER(?)
+              AND REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','') IN (?,?)""",
+            (cpf_demo, nome_demo + "%", *placeholders))
 
     if os.environ.get("DATABASE_URL"):
         c.execute("ALTER TABLE public.usuarios_sistema ENABLE ROW LEVEL SECURITY")
@@ -321,6 +331,8 @@ def init_db():
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.usuarios_contato FROM anon, authenticated")
         c.execute("ALTER TABLE public.tokens_recuperacao ENABLE ROW LEVEL SECURITY")
         c.execute("REVOKE ALL PRIVILEGES ON TABLE public.tokens_recuperacao FROM anon, authenticated")
+        c.execute("ALTER TABLE public.logs_exclusao ENABLE ROW LEVEL SECURITY")
+        c.execute("REVOKE ALL PRIVILEGES ON TABLE public.logs_exclusao FROM anon, authenticated")
 
     conn.commit()
     conn.close()

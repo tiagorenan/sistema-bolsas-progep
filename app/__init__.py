@@ -206,7 +206,7 @@ def create_app():
             return None
 
         if role == "GESTOR":
-            if request.endpoint not in {"main.dashboard", "main.regras_prazo"}:
+            if request.endpoint not in {"main.dashboard", "main.regras_prazo", "main.excluir_registros"}:
                 abort(403)
             return None
 

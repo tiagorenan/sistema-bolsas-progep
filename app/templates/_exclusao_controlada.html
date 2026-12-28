@@ -1,0 +1,107 @@
+<div class="card mb-3 border-danger-subtle">
+  <div class="card-body">
+    <div class="d-flex flex-wrap align-items-end gap-2">
+      <div class="form-check me-2">
+        <input class="form-check-input" type="checkbox" id="selecionarTodosRegistros">
+        <label class="form-check-label fw-semibold" for="selecionarTodosRegistros">Selecionar todos (visíveis)</label>
+      </div>
+      <div>
+        <label class="form-label small mb-1" for="periodoExclusaoInicio">Selecionar por período — de</label>
+        <input class="form-control form-control-sm" type="date" id="periodoExclusaoInicio">
+      </div>
+      <div>
+        <label class="form-label small mb-1" for="periodoExclusaoFim">até</label>
+        <input class="form-control form-control-sm" type="date" id="periodoExclusaoFim">
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-primary" id="aplicarPeriodoExclusao">Selecionar período</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="limparSelecaoExclusao">Limpar seleção</button>
+      <button type="button" class="btn btn-sm btn-danger ms-md-auto" id="abrirConfirmacaoExclusao" disabled>
+        <i class="bi bi-trash3 me-1"></i>Excluir selecionados (<span id="quantidadeExclusao">0</span>)
+      </button>
+    </div>
+    <div class="small text-muted mt-2">A seleção considera os registros exibidos na tabela atual. A exclusão é permanente e exige a senha do Administrador Geral.</div>
+  </div>
+</div>
+
+<div class="modal fade" id="modalExclusaoControlada" tabindex="-1" aria-labelledby="tituloModalExclusao" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <form method="post" action="{{ url_for('main.excluir_registros') }}" id="formExclusaoControlada">
+      <input type="hidden" name="tipo" value="{{ tipo_exclusao }}">
+      <input type="hidden" name="modalidade" value="{{ modalidade }}">
+      <div class="modal-header bg-danger text-white">
+        <h5 class="modal-title" id="tituloModalExclusao"><i class="bi bi-shield-lock me-2"></i>Confirmar exclusão permanente</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warning"><strong>Atenção:</strong> esta ação é permanente e não poderá ser desfeita.</div>
+        <p id="resumoExclusao" class="fw-semibold mb-3"></p>
+        <label class="form-label fw-semibold" for="senhaAdministrador">Senha do Administrador</label>
+        <input class="form-control" type="password" id="senhaAdministrador" name="senha_administrador" autocomplete="current-password" required>
+        <div class="form-text">Digite a senha do perfil Administrador Geral / Gestor. A senha não é armazenada no log.</div>
+        <div id="idsExclusaoSelecionados"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-danger"><i class="bi bi-trash3 me-1"></i>Confirmar e excluir</button>
+      </div>
+    </form>
+  </div></div>
+</div>
+
+<script>
+(()=> {
+  const boxes=()=>Array.from(document.querySelectorAll('.js-delete-record'));
+  const selectAll=document.getElementById('selecionarTodosRegistros');
+  const count=document.getElementById('quantidadeExclusao');
+  const deleteButton=document.getElementById('abrirConfirmacaoExclusao');
+  const modalEl=document.getElementById('modalExclusaoControlada');
+  const form=document.getElementById('formExclusaoControlada');
+  const idsContainer=document.getElementById('idsExclusaoSelecionados');
+  if(!selectAll||!modalEl||!form)return;
+  const selected=()=>boxes().filter(box=>box.checked);
+  const refresh=()=>{
+    const total=selected().length;
+    count.textContent=total;
+    deleteButton.disabled=total===0;
+    selectAll.checked=boxes().length>0&&total===boxes().length;
+    selectAll.indeterminate=total>0&&total<boxes().length;
+  };
+  boxes().forEach(box=>box.addEventListener('change',refresh));
+  selectAll.addEventListener('change',()=>{
+    boxes().forEach(box=>{box.checked=selectAll.checked;});
+    refresh();
+  });
+  document.getElementById('limparSelecaoExclusao').addEventListener('click',()=>{
+    boxes().forEach(box=>{box.checked=false;});
+    refresh();
+  });
+  document.getElementById('aplicarPeriodoExclusao').addEventListener('click',()=>{
+    const start=document.getElementById('periodoExclusaoInicio').value;
+    const end=document.getElementById('periodoExclusaoFim').value;
+    if(!start||!end){alert('Informe a data inicial e a data final.');return;}
+    if(start>end){alert('A data inicial não pode ser posterior à data final.');return;}
+    boxes().forEach(box=>{
+      const date=box.dataset.date||'';
+      box.checked=Boolean(date&&date>=start&&date<=end);
+    });
+    refresh();
+  });
+  deleteButton.addEventListener('click',()=>{
+    const total=selected().length;
+    if(!total)return;
+    document.getElementById('resumoExclusao').textContent=
+      total+' registro(s) selecionado(s) serão excluídos, incluindo históricos e vínculos dependentes quando aplicável.';
+    document.getElementById('senhaAdministrador').value='';
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  });
+  form.addEventListener('submit',()=>{
+    idsContainer.replaceChildren();
+    selected().forEach(box=>{
+      const input=document.createElement('input');
+      input.type='hidden';input.name='ids';input.value=box.value;
+      idsContainer.appendChild(input);
+    });
+  });
+  refresh();
+})();
+</script>
