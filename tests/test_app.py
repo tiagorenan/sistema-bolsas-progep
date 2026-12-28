@@ -1392,9 +1392,9 @@ def test_demo_candidates_receive_distinct_fake_cpfs_on_database_init(tmp_path, m
     }
     conn.close()
     assert cpfs == {
-        "Ana Exemplo": "90000000001",
-        "Bruno Modelo": "90000000002",
-        "Carla Teste": "90000000003",
+        "Ana Exemplo": "11111111111",
+        "Bruno Modelo": "22222222222",
+        "Carla Teste": "33333333333",
     }
     assert len(set(cpfs.values())) == 3
 
@@ -1465,3 +1465,101 @@ def test_consulta_geral_list_search_and_person_dossier_render(tmp_path, monkeypa
     assert "Candidato Estágio".encode() in dossier.data
     assert "Setor de Testes".encode() in dossier.data
     assert "Linha do tempo".encode() in dossier.data
+
+def _create_admin_account():
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO usuarios_sistema (role, username, display_name, password_hash)
+           VALUES ('GESTOR', 'admin-teste', 'Administrador Geral', ?)""",
+        (generate_password_hash("senha-admin-segura"),),
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_controlled_deletion_requires_admin_password_and_preserves_data_on_failure(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    _create_admin_account()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+        sess["username"] = "operador-estagio"
+
+    response = client.post("/registros/excluir", data={
+        "tipo": "candidato", "ids": ["1"], "senha_administrador": "senha-errada"
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert "Senha do Administrador Geral incorreta".encode() in response.data
+
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM candidatos WHERE id=1").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM logs_exclusao").fetchone()[0] == 0
+    conn.close()
+
+
+def test_controlled_candidate_deletion_removes_dependencies_and_audits(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    _create_admin_account()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO encaminhamentos (candidato_id, unidade_id, modalidade, status, data_envio)
+           VALUES (1,1,'ESTAGIO','ENVIADO','2026-01-12')"""
+    )
+    conn.execute(
+        """INSERT INTO rejeicoes (candidato_id, unidade_id, motivo, data_rejeicao)
+           VALUES (1,1,'Teste','2026-01-13')"""
+    )
+    conn.execute(
+        """INSERT INTO convocacoes (candidato_id, unidade_id, data_envio, status)
+           VALUES (1,1,'2026-01-14','ENVIADO')"""
+    )
+    conn.execute(
+        """INSERT INTO frequencias (contrato_id, mes_ref, status_freq)
+           VALUES (1,'2026-02','PENDENTE')"""
+    )
+    conn.execute(
+        """INSERT INTO avisos_renovacao (contrato_id, ciclo, quantidade)
+           VALUES (1,'12',0)"""
+    )
+    conn.commit()
+    conn.close()
+
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+        sess["username"] = "operador-estagio"
+        sess["display_name"] = "Operador de Estágios"
+
+    response = client.post("/registros/excluir", data={
+        "tipo": "candidato", "ids": ["1"], "senha_administrador": "senha-admin-segura"
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert "Exclusão concluída".encode() in response.data
+
+    conn = models.get_conn()
+    for table in ("candidatos", "contratos", "encaminhamentos", "rejeicoes", "convocacoes", "frequencias", "avisos_renovacao"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
+    audit = conn.execute("SELECT * FROM logs_exclusao").fetchone()
+    assert audit["usuario_executor"] == "Operador de Estágios"
+    assert audit["role_executor"] == "ESTAGIO"
+    assert audit["quantidade_excluida"] == 1
+    conn.close()
+
+
+def test_bulk_deletion_controls_render_on_all_requested_screens(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    for path in ("/consulta-geral", "/candidatos", "/contratos?modalidade=ESTAGIO", "/contratos/encerrados"):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert "Selecionar todos (visíveis)".encode() in response.data
+        assert "Selecionar período".encode() in response.data
+        assert "Senha do Administrador".encode() in response.data
+        assert "js-delete-record".encode() in response.data
+
