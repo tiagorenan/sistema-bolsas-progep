@@ -1744,3 +1744,70 @@ def test_estagio_payment_module_is_restricted_to_estagio_role(tmp_path, monkeypa
     assert client.post("/pagamento/estagios/exportar", data={
         "mes": "2026-02", "confirmar_conferencia": "1"
     }).status_code == 403
+
+
+def test_payment_sheet_inline_edits_persist_and_recalculate(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+
+    page = client.get("/pagamento/estagios?mes=2026-02")
+    assert page.status_code == 200
+    assert b"Obs. Retroativos" in page.data
+    assert b"Conta Corrente" in page.data
+    assert b"Salvar altera" in page.data
+
+    saved = client.post("/pagamento/estagios/salvar", data={
+        "mes": "2026-02",
+        "registro_1__valor_bolsa": "1250.50",
+        "registro_1__aux_transporte": "220.00",
+        "registro_1__banco": "Banco de Demonstração",
+        "registro_1__agencia": "1234",
+        "registro_1__conta": "98765-4",
+        "registro_1__retroativo": "300.00",
+        "registro_1__obs_retroativo": "Diferença referente a fevereiro",
+        "registro_1__processo": "23000.000001/2026-00",
+    })
+    assert saved.status_code == 302
+    assert "/pagamento/estagios?mes=2026-02" in saved.headers["Location"]
+
+    conn = models.get_conn()
+    row = conn.execute(
+        "SELECT valor_bolsa,aux_transporte,banco,agencia,conta,retroativo,obs_retroativo,processo FROM contratos WHERE id=1"
+    ).fetchone()
+    conn.close()
+    assert float(row["valor_bolsa"]) == 1250.50
+    assert float(row["aux_transporte"]) == 220.00
+    assert row["banco"] == "Banco de Demonstração"
+    assert row["agencia"] == "1234"
+    assert row["conta"] == "98765-4"
+    assert float(row["retroativo"]) == 300.00
+    assert row["obs_retroativo"] == "Diferença referente a fevereiro"
+    assert row["processo"] == "23000.000001/2026-00"
+
+    refreshed = client.get("/pagamento/estagios?mes=2026-02")
+    assert b"1.250,50" in refreshed.data or b"1250.5" in refreshed.data
+
+
+def test_payment_sheet_inline_edit_is_scoped_to_estagio_role_and_competence(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "BOLSA"
+    assert client.post("/pagamento/estagios/salvar", data={
+        "mes": "2026-02", "registro_1__banco": "Não autorizado"
+    }).status_code == 403
+
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    # The Bolsa contract (id 2) is never in the eligible Estágio result set.
+    client.post("/pagamento/estagios/salvar", data={
+        "mes": "2026-02", "registro_2__banco": "Não alterar"
+    })
+    conn = models.get_conn()
+    row = conn.execute("SELECT banco FROM contratos WHERE id=2").fetchone()
+    conn.close()
+    assert row["banco"] is None
