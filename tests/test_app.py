@@ -1679,10 +1679,10 @@ def test_monthly_estagio_payment_preview_filters_competence_and_flags_missing_fi
     response = client.get("/pagamento/estagios?mes=2026-02")
     assert response.status_code == 200
     assert b"Candidato Est" in response.data
-    assert b"EstagiÃ¡ria MarÃ§o" not in response.data
-    assert b"EstagiÃ¡rio encerrado" not in response.data
+    assert "Estagiária Março".encode("utf-8") not in response.data
+    assert "Estagiário encerrado".encode("utf-8") not in response.data
     assert b"950" in response.data
-    assert b"VÃ­nculos na competÃªncia" in response.data
+    assert "Vínculos na competência".encode("utf-8") in response.data
 
 
 def test_estagio_payment_export_requires_confirmation_and_contains_review_sheet(tmp_path, monkeypatch):
