@@ -320,9 +320,9 @@ def init_db():
     }
     for nome_demo, (cpf_demo, placeholders) in cpfs_demo.items():
         c.execute("""UPDATE candidatos SET cpf=?
-            WHERE LOWER(nome)=LOWER(?)
+            WHERE LOWER(nome) LIKE LOWER(?)
               AND REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','') IN (?,?)""",
-            (cpf_demo, nome_demo, *placeholders))
+            (cpf_demo, nome_demo + "%", *placeholders))
 
     if os.environ.get("DATABASE_URL"):
         c.execute("ALTER TABLE public.usuarios_sistema ENABLE ROW LEVEL SECURITY")
