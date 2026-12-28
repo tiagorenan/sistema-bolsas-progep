@@ -1176,12 +1176,16 @@ def _dados_folha_pagamentos(mes_ref, modalidade):
             JOIN candidatos cd ON cd.id=ct.candidato_id
             JOIN unidades u ON u.id=ct.unidade_id
             WHERE ct.modalidade=?
-              AND (ct.status='ATIVO' OR (ct.status='ENCERRADO' AND ct.data_termino IS NOT NULL))
-              AND COALESCE(ct.motivo_termino,'') NOT LIKE ?
-              AND ct.data_inicio <= ?
-              AND COALESCE(ct.data_termino, ct.data_fim, '9999-12-31') >= ?
+              AND (
+                ((ct.status='ATIVO' OR (ct.status='ENCERRADO' AND ct.data_termino IS NOT NULL))
+                  AND COALESCE(ct.motivo_termino,'') NOT LIKE ?
+                  AND ct.data_inicio <= ?
+                  AND COALESCE(ct.data_termino, ct.data_fim, '9999-12-31') >= ?)
+                OR EXISTS (SELECT 1 FROM pagamentos p
+                           WHERE p.contrato_id=ct.id AND p.competencia=?)
+              )
             ORDER BY u.centro, u.nome, cd.nome, ct.id
-        """, (modalidade, "Cancelado:%", fim_mes.isoformat(), inicio_mes.isoformat())).fetchall()
+        """, (modalidade, "Cancelado:%", fim_mes.isoformat(), inicio_mes.isoformat(), mes_ref)).fetchall()
         saved = conn.execute("""
             SELECT p.* FROM pagamentos p
             JOIN contratos ct ON ct.id=p.contrato_id
@@ -1287,6 +1291,8 @@ def pagamento_bolsas():
 
 def _persistir_competencia_pagamento(modalidade, mes_ref, status):
     registros, _, _, _ = _dados_folha_pagamentos(mes_ref, modalidade)
+    if not registros:
+        raise ValueError("Não há vínculos elegíveis para esta competência.")
     campos_texto = {"banco", "agencia", "conta", "obs_retroativo", "processo"}
     campos_valor = {"valor_bolsa", "aux_transporte", "retroativo"}
     conn = get_conn()
