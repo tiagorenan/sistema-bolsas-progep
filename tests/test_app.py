@@ -1504,12 +1504,18 @@ def test_consulta_geral_lists_people_alphabetically_and_opens_cpf_dossier(tmp_pa
 
     listing = client.get("/consulta-geral")
     assert listing.status_code == 200
-    assert listing.data.index(b"Candidato Est") < listing.data.index(b"Candidato Bolsa")
+    assert listing.data.index(b"Candidato Bolsa") < listing.data.index(b"Candidato Est")
     dossier = client.get("/consulta-geral?cpf_detalhe=11111111111")
     assert dossier.status_code == 200
     assert b"Dados b" in dossier.data
     assert b"Linha do tempo" in dossier.data
     assert b"Aguardando resposta" in dossier.data
     assert b"Perfil n" in dossier.data
-    assert b"Vnculo de estgio" in dossier.data or b"V" in dossier.data
-    assert client.get("/consulta-geral", headers={}, follow_redirects=False).status_code == 200
+    assert "Vínculo de estágio / bolsa".encode() in dossier.data
+    manager_app = build_app(tmp_path / "manager", monkeypatch,
+        GESTOR_USERNAME="gestor",
+        GESTOR_PASSWORD_HASH=generate_password_hash("test-password"))
+    manager_client = manager_app.test_client()
+    with manager_client.session_transaction() as sess:
+        sess["role"] = "GESTOR"
+    assert manager_client.get("/consulta-geral").status_code == 403
