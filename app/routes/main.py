@@ -1246,6 +1246,9 @@ def exportar_folha_estagios():
     if session.get("role") != "ESTAGIO":
         abort(403)
     mes_ref = request.form.get("mes", "")
+    if request.form.get("confirmar_conferencia") != "1":
+        flash("Confirme a conferência da prévia antes de gerar a planilha.", "warning")
+        return redirect(url_for("main.pagamento_estagios", mes=mes_ref))
     try:
         registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
     except ValueError as exc:
