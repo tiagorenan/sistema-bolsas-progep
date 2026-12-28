@@ -1539,7 +1539,9 @@ def test_controlled_candidate_deletion_removes_dependencies_and_audits(tmp_path,
     assert "Exclusão concluída".encode() in response.data
 
     conn = models.get_conn()
-    for table in ("candidatos", "contratos", "encaminhamentos", "rejeicoes", "convocacoes", "frequencias", "avisos_renovacao"):
+    assert conn.execute("SELECT COUNT(*) FROM candidatos WHERE id=1").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM candidatos WHERE id=2").fetchone()[0] == 1
+    for table in ("contratos", "encaminhamentos", "rejeicoes", "convocacoes", "frequencias", "avisos_renovacao"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
     audit = conn.execute("SELECT * FROM logs_exclusao").fetchone()
     assert audit["usuario_executor"] == "Operador de Estágios"
