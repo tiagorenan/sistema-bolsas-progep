@@ -206,8 +206,11 @@ def candidatos():
         q += """ AND NOT EXISTS (SELECT 1 FROM encaminhamentos e WHERE e.candidato_id=cd.id
                     AND e.status IN ('ENVIADO','EM_ANALISE','APROVADO'))"""
     elif filtro == "encaminhados":
-        q += """ AND EXISTS (SELECT 1 FROM encaminhamentos e WHERE e.candidato_id=cd.id
-                    AND e.status IN ('ENVIADO','EM_ANALISE'))"""
+        # Somente o último encaminhamento pendente; aprovados/vinculados saem definitivamente da fila.
+        q += """ AND (SELECT e.status FROM encaminhamentos e WHERE e.candidato_id=cd.id
+                    ORDER BY e.id DESC LIMIT 1) IN ('ENVIADO','EM_ANALISE')
+                    AND NOT EXISTS (SELECT 1 FROM contratos ct WHERE ct.candidato_id=cd.id
+                    AND ct.modalidade=cd.modalidade AND ct.status='ATIVO')"""
     if cpf:
         q += " AND REPLACE(REPLACE(REPLACE(cd.cpf, '.', ''), '-', ''), '/', '') LIKE ?"
         params.append(f"%{cpf}%")
