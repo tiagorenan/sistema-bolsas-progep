@@ -201,7 +201,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS pagamentos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         contrato_id INTEGER NOT NULL REFERENCES contratos(id) ON DELETE RESTRICT,
-        competencia TEXT NOT NULL CHECK(competencia GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+        competencia TEXT NOT NULL,
         valor_bolsa REAL NOT NULL DEFAULT 0,
         valor_transporte REAL NOT NULL DEFAULT 0,
         valor_retroativo REAL NOT NULL DEFAULT 0,
