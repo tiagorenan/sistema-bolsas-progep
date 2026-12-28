@@ -11,7 +11,7 @@
         <option value="disponiveis" {% if situacao_sel=='disponiveis' %}selected{% endif %}>Disponíveis (padrão)</option>
         <option value="encaminhados" {% if situacao_sel=='encaminhados' %}selected{% endif %}>Já encaminhados / em análise</option>
         <option value="aprovados" {% if situacao_sel=='aprovados' %}selected{% endif %}>Aprovados</option>
-        <option value="todos" {% if situacao_sel=='todos' %}selected{% endif %}>Todos</option>
+        <option value="todos" {% if situacao_sel=='todos' %}selected{% endif %}>Todos (sem aprovados)</option>
       </select></div>
       <div class="col-12 col-md-3"><label class="form-label mb-1">Curso</label><select name="curso" class="form-select form-select-sm"><option value="">Todos os cursos</option>{% for c in cursos %}<option value="{{ c }}" {% if c==curso_sel %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></div>
       <div class="col-6 col-md-2"><label class="form-label mb-1">CPF</label><input name="cpf" class="form-control form-control-sm" value="{{ cpf_sel or '' }}" placeholder="000.000.000-00" inputmode="numeric" maxlength="14" autocomplete="off"></div>
