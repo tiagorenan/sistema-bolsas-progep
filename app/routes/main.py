@@ -211,6 +211,7 @@ def editar_estagiario_rapido(cid):
         if status_vinculo in ("CANCELADO", "DESLIGADO"):
             data_termino_raw = f.get("data_termino", "").strip()
             motivo_raw = f.get("motivo_termino", "").strip()
+            motivo_raw = re.sub(r"^(Cancelado|Desligado):\\s*", "", motivo_raw, flags=re.IGNORECASE)
             if not data_termino_raw or not motivo_raw:
                 raise ValueError("Informe a data e o motivo para cancelar ou desligar o vínculo.")
             data_termino = datetime.strptime(data_termino_raw, "%Y-%m-%d").date()
@@ -281,8 +282,8 @@ def importar_contratos_legados():
         "unidade": {"unidade", "departamento", "setor", "departamentounidade", "unidadeadministrativa"},
         "data_inicio": {"datainicio", "inicio", "iniciovigencia", "datadeinicio", "inicioestagio"},
         "data_fim": {"datafim", "fimvigencia", "vigenciafinal", "datatermino", "datadefim"},
-        "data_termino": {"datatermino", "datadesligamento", "datafimvinculo", "datadeencerramento", "encerramento"},
-        "motivo": {"motivotermino", "motivodesligamento", "motivoencerramento", "motivo"},
+        "data_termino": {"datatermino", "datadetermino", "datadesligamento", "datafimvinculo", "datadeencerramento", "encerramento"},
+        "motivo": {"motivotermino", "motivodotermino", "motivodesligamento", "motivoencerramento", "motivo"},
         "valor_bolsa": {"bolsa", "valorbolsa", "valor", "valordabolsa"},
         "aux_transporte": {"auxiliotransporte", "auxtransporte", "transporte", "valorauxiliotransporte"},
         "banco": {"banco"}, "agencia": {"agencia"}, "conta": {"conta", "contacorrente"},
