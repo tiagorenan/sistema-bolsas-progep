@@ -1148,13 +1148,132 @@ def regras_prazo():
     return render_template("regras_prazo.html", regras=regras)
 
 
+def _dados_folha_estagios(mes_ref):
+    """Retorna os vínculos que tiveram vigência em algum dia da competência."""
+    try:
+        inicio_mes = datetime.strptime(mes_ref, "%Y-%m").date().replace(day=1)
+    except (TypeError, ValueError):
+        raise ValueError("Selecione uma competência válida.")
+
+    if inicio_mes.strftime("%Y-%m") != mes_ref:
+        raise ValueError("Selecione uma competência válida.")
+
+    if inicio_mes.month == 12:
+        proximo_mes = date(inicio_mes.year + 1, 1, 1)
+    else:
+        proximo_mes = date(inicio_mes.year, inicio_mes.month + 1, 1)
+    fim_mes = proximo_mes.fromordinal(proximo_mes.toordinal() - 1)
+
+    conn = get_conn()
+    try:
+        rows = conn.execute("""
+            SELECT ct.*, cd.nome, cd.cpf, cd.curso,
+                   u.nome AS unidade, u.centro
+            FROM contratos ct
+            JOIN candidatos cd ON cd.id=ct.candidato_id
+            JOIN unidades u ON u.id=ct.unidade_id
+            WHERE ct.modalidade='ESTAGIO'
+              AND ct.status IN ('ATIVO','ENCERRADO')
+              AND COALESCE(ct.motivo_termino,'') NOT LIKE 'Cancelado:%'
+              AND ct.data_inicio <= ?
+              AND COALESCE(ct.data_termino, ct.data_fim, '9999-12-31') >= ?
+            ORDER BY u.centro, u.nome, cd.nome, ct.id
+        """, (fim_mes.isoformat(), inicio_mes.isoformat())).fetchall()
+    finally:
+        conn.close()
+
+    registros = []
+    for row in rows:
+        item = dict(row)
+        pendencias = []
+        if not item.get("valor_bolsa") or float(item.get("valor_bolsa") or 0) <= 0:
+            pendencias.append("Valor da bolsa não informado")
+        if item.get("aux_transporte") is None:
+            pendencias.append("Auxílio-transporte não informado")
+        if not item.get("banco"):
+            pendencias.append("Banco não informado")
+        if not item.get("agencia"):
+            pendencias.append("Agência não informada")
+        if not item.get("conta"):
+            pendencias.append("Conta corrente não informada")
+        if not item.get("processo"):
+            pendencias.append("Processo não informado")
+        if float(item.get("retroativo") or 0) > 0 and not item.get("obs_retroativo"):
+            pendencias.append("Justificativa do retroativo não informada")
+        item["pendencias"] = pendencias
+        registros.append(item)
+
+    cpfs = {}
+    for item in registros:
+        cpf = _normalizar_cpf(item.get("cpf"))
+        if cpf:
+            cpfs.setdefault(cpf, []).append(item)
+    for itens in cpfs.values():
+        if len(itens) > 1:
+            for item in itens:
+                item["pendencias"].append("Mais de um vínculo na competência para o mesmo CPF")
+
+    return registros, inicio_mes, fim_mes
+
+
+@main_bp.route("/pagamento/estagios")
+def pagamento_estagios():
+    if session.get("role") != "ESTAGIO":
+        abort(403)
+    mes_ref = request.args.get("mes", date.today().strftime("%Y-%m"))
+    try:
+        registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        mes_ref = date.today().strftime("%Y-%m")
+        registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
+
+    total_bolsa = sum(float(item.get("valor_bolsa") or 0) for item in registros)
+    total_transporte = sum(float(item.get("aux_transporte") or 0) for item in registros)
+    total_retroativo = sum(float(item.get("retroativo") or 0) for item in registros)
+    pendentes = sum(1 for item in registros if item["pendencias"])
+    return render_template(
+        "pagamento_estagios.html",
+        modalidade="ESTAGIO", mes_ref=mes_ref, registros=registros,
+        total_bolsa=total_bolsa, total_transporte=total_transporte,
+        total_retroativo=total_retroativo, pendentes=pendentes,
+        inicio_mes=inicio_mes, fim_mes=fim_mes,
+    )
+
+
+@main_bp.route("/pagamento/estagios/exportar", methods=["POST"])
+def exportar_folha_estagios():
+    if session.get("role") != "ESTAGIO":
+        abort(403)
+    mes_ref = request.form.get("mes", "")
+    try:
+        registros, inicio_mes, fim_mes = _dados_folha_estagios(mes_ref)
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("main.pagamento_estagios"))
+
+    if not registros:
+        flash("Não há vínculos elegíveis para a competência selecionada.", "warning")
+        return redirect(url_for("main.pagamento_estagios", mes=mes_ref))
+
+    path = gerar_planilha_pagamento_estagios(registros, mes_ref)
+    return send_file(
+        path, as_attachment=True,
+        download_name=f"folha_estagios_{mes_ref}.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
 @main_bp.route("/exportar/pagamento/<modalidade>")
 def exportar_pagamento(modalidade):
-    if session.get("role") in ("ESTAGIO", "BOLSA") and modalidade != session.get("role"):
+    if modalidade == "ESTAGIO":
+        if session.get("role") != "ESTAGIO":
+            abort(403)
+        return redirect(url_for("main.pagamento_estagios"))
+    if session.get("role") != modalidade or modalidade != "BOLSA":
         abort(403)
-    # Lógica simplificada para não dar erro
-    flash("Exportação iniciada!", "info")
-    return redirect(url_for('main.dashboard'))
+    flash("A exportação PROMULTI ainda não foi implementada neste módulo.", "info")
+    return redirect(url_for("main.dashboard"))
 
 @main_bp.route("/candidatos/<int:cid>/editar", methods=["GET", "POST"])
 def editar_candidato(cid):
