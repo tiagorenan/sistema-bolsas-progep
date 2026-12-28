@@ -131,7 +131,7 @@ def consulta_geral():
     for row in registros:
         item=dict(row); key=_normalizar_cpf(item.get("cpf")) or f"sem-cpf-{item['id']}"
         if termo and ((cpf_termo and cpf_termo not in key) or (not cpf_termo and termo.casefold() not in (item.get("nome") or "").casefold())): continue
-        if key not in pessoas: pessoas[key]={"cpf":key,"nome":item.get("nome") or "","curso":item.get("curso") or "",
+        if key not in pessoas: pessoas[key]={"cpf":key,"id":item["id"],"nome":item.get("nome") or "","curso":item.get("curso") or "",
           "email":item.get("email") or "","contatos":item.get("contatos") or "","candidaturas":0,
           "data_registro":item.get("data_inscricao") or ""}
         p=pessoas[key]; p["candidaturas"]+=1
@@ -1874,18 +1874,30 @@ def excluir_registros():
         candidate_ids = []
         contract_ids = []
         if tipo == "pessoa":
-            cpfs = sorted({_normalizar_cpf(value) for value in ids_brutos})
+            cpfs = sorted({_normalizar_cpf(value) for value in ids_brutos if not value.startswith("id:")})
             cpfs = [value for value in cpfs if len(value) == 11]
-            if not cpfs:
-                flash("A seleção não contém CPFs válidos.", "warning")
+            explicit_ids = sorted({int(value[3:]) for value in ids_brutos
+                                   if value.startswith("id:") and value[3:].isdigit() and int(value[3:]) > 0})
+            if not cpfs and not explicit_ids:
+                flash("A seleção não contém CPFs ou registros válidos.", "warning")
                 return redirect(destino)
-            marks = ",".join("?" for _ in cpfs)
-            rows = conn.execute(
-                "SELECT id FROM candidatos WHERE modalidade=? AND "
-                "REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','') IN (" + marks + ")",
-                (modalidade, *cpfs),
-            ).fetchall()
-            candidate_ids = [int(row["id"]) for row in rows]
+            candidate_ids = []
+            if cpfs:
+                marks = ",".join("?" for _ in cpfs)
+                rows = conn.execute(
+                    "SELECT id FROM candidatos WHERE modalidade=? AND "
+                    "REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','') IN (" + marks + ")",
+                    (modalidade, *cpfs),
+                ).fetchall()
+                candidate_ids.extend(int(row["id"]) for row in rows)
+            if explicit_ids:
+                marks = ",".join("?" for _ in explicit_ids)
+                rows = conn.execute(
+                    f"SELECT id FROM candidatos WHERE modalidade=? AND id IN ({marks})",
+                    (modalidade, *explicit_ids),
+                ).fetchall()
+                candidate_ids.extend(int(row["id"]) for row in rows)
+            candidate_ids = sorted(set(candidate_ids))
             tipo_log = "pessoas_consulta_geral"
         elif tipo == "candidato":
             selected = sorted({int(value) for value in ids_brutos if value.isdigit() and int(value) > 0})
