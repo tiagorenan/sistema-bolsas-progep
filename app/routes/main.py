@@ -66,16 +66,6 @@ def dashboard():
         "ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade=? AND status='ATIVO'", (modalidade,)).fetchone()[0],
         "fila": fila,
     }
-    processos_em_andamento = c.execute("""SELECT u.id,u.centro,u.nome,
-        COALESCE(ep.pre_encaminhados,0) AS pre_encaminhados,COALESCE(ep.aguardando,0) AS aguardando,
-        COALESCE(vg.vagas_abertas,0) AS vagas_abertas FROM unidades u
-        LEFT JOIN (SELECT unidade_id,SUM(CASE WHEN status='ENVIADO' THEN 1 ELSE 0 END) AS pre_encaminhados,
-        SUM(CASE WHEN status='EM_ANALISE' THEN 1 ELSE 0 END) AS aguardando FROM encaminhamentos
-        WHERE modalidade=? GROUP BY unidade_id) ep ON ep.unidade_id=u.id
-        LEFT JOIN (SELECT unidade_id,COUNT(*) AS vagas_abertas FROM vagas WHERE modalidade=?
-        AND status IN ('ABERTA','EM_SELECAO') GROUP BY unidade_id) vg ON vg.unidade_id=u.id
-        WHERE COALESCE(ep.pre_encaminhados,0)>0 OR COALESCE(ep.aguardando,0)>0 OR COALESCE(vg.vagas_abertas,0)>0
-        ORDER BY u.centro,u.nome""",(modalidade,modalidade)).fetchall()
     vagas_em_andamento = c.execute("""SELECT v.id,v.unidade_id,v.descricao,v.status,u.centro,u.nome AS departamento
         FROM vagas v JOIN unidades u ON u.id=v.unidade_id
         WHERE v.modalidade='ESTAGIO' AND v.status IN ('ABERTA','EM_SELECAO')
@@ -125,7 +115,6 @@ def dashboard():
         prazos=prazos, resumo_prazos=resumo_prazos, modalidade=modalidade,
         pendencias_renovacao=pendencias_renovacao,
         mostrar_todos_centros=mostrar_todos_centros,
-        processos_em_andamento=processos_em_andamento,
         vagas_em_andamento=vagas_em_andamento,
     )
 
