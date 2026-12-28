@@ -429,7 +429,7 @@ def contratos():
     status = request.args.get("status", "ATIVO")
     nome = request.args.get("nome", "").strip()
     cpf_digitado = request.args.get("cpf", "").strip()
-    cpf = re.sub(r"\\D", "", cpf_digitado)
+    cpf = re.sub(r"\D", "", cpf_digitado)
     prazo_filtro = request.args.get("prazo", "todos" if modalidade == "ESTAGIO" else "").strip()
     q = """SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro
            FROM contratos ct
@@ -686,7 +686,7 @@ def novo_contrato():
     conn = get_conn()
     if request.method == "POST":
         f = request.form
-        cpf = re.sub(r"\\D", "", f.get("cpf_busca", ""))
+        cpf = re.sub(r"\D", "", f.get("cpf_busca", ""))
         modalidade = session.get("role") if session.get("role") in ("ESTAGIO", "BOLSA") else f["modalidade"]
         unidade_id = int(f["unidade_id"])
         
