@@ -50,8 +50,15 @@ def dashboard():
             ) ct ON ct.unidade_id=u.id
             GROUP BY u.centro ORDER BY u.centro
         """).fetchall()
+        pagamentos_fechados = c.execute("""
+            SELECT p.id,p.competencia,ct.modalidade
+            FROM pagamentos p JOIN contratos ct ON ct.id=p.contrato_id
+            WHERE p.status='FECHADO'
+            ORDER BY p.competencia DESC,p.id DESC LIMIT 100
+        """).fetchall()
         conn.close()
-        return render_template("gestor_dashboard.html", stats=stats, ocupacao=ocupacao)
+        return render_template("gestor_dashboard.html", stats=stats, ocupacao=ocupacao,
+                               pagamentos_fechados=pagamentos_fechados)
 
     modalidade = role if role in ("ESTAGIO", "BOLSA") else "ESTAGIO"
     fila = c.execute("""
