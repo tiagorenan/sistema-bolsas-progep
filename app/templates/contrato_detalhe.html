@@ -16,7 +16,7 @@
       <div class="card-body">
         <div class="row g-2">
           <div class="col-md-6"><small class="text-muted">Estudante</small><div class="fw-bold">{{ ct.nome }}</div></div>
-          <div class="col-md-3"><small class="text-muted">CPF</small><div>{{ ct.cpf }}</div></div>
+          <div class="col-md-3"><small class="text-muted">CPF</small><div>{{ ct.cpf|cpf }}</div></div>
           <div class="col-md-3"><small class="text-muted">Modalidade</small><div>{{ ct.modalidade }}</div></div>
           <div class="col-md-6"><small class="text-muted">Curso</small><div>{{ ct.curso }}</div></div>
           <div class="col-md-6"><small class="text-muted">E-mail</small><div>{{ ct.email or '—' }}</div></div>
