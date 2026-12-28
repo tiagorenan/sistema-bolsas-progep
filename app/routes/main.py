@@ -66,6 +66,22 @@ def dashboard():
         "ativos": c.execute("SELECT COUNT(*) FROM contratos WHERE modalidade=? AND status='ATIVO'", (modalidade,)).fetchone()[0],
         "fila": fila,
     }
+
+    processos_abertos = c.execute("""
+        SELECT u.id, u.centro, u.nome,
+          (SELECT COUNT(*) FROM encaminhamentos e
+             WHERE e.unidade_id=u.id AND e.modalidade=?
+               AND e.status IN ('ENVIADO','EM_ANALISE')) AS pendentes,
+          (SELECT COUNT(*) FROM vagas v
+             WHERE v.unidade_id=u.id AND v.modalidade=? AND v.status='ABERTA') AS vagas_abertas
+        FROM unidades u
+        WHERE EXISTS (SELECT 1 FROM encaminhamentos e
+                      WHERE e.unidade_id=u.id AND e.modalidade=?
+                        AND e.status IN ('ENVIADO','EM_ANALISE'))
+           OR EXISTS (SELECT 1 FROM vagas v
+                      WHERE v.unidade_id=u.id AND v.modalidade=? AND v.status='ABERTA')
+        ORDER BY u.centro,u.nome
+    """, (modalidade, modalidade, modalidade, modalidade)).fetchall()
     mostrar_todos_centros = request.args.get("todos") == "1"
     ocupacao = c.execute("""
         SELECT u.centro,
@@ -111,6 +127,7 @@ def dashboard():
         prazos=prazos, resumo_prazos=resumo_prazos, modalidade=modalidade,
         pendencias_renovacao=pendencias_renovacao,
         mostrar_todos_centros=mostrar_todos_centros,
+        processos_abertos=processos_abertos,
     )
 
 # --- CANDIDATOS ---
@@ -128,12 +145,13 @@ def candidatos():
              (SELECT COUNT(*) FROM rejeicoes r WHERE r.candidato_id=cd.id) AS total_rej
            FROM candidatos cd WHERE cd.modalidade=?"""
     params = [modalidade]
+    ultimo_status_sql = "(SELECT e.status FROM encaminhamentos e WHERE e.candidato_id=cd.id ORDER BY e.id DESC LIMIT 1)"
     if filtro == "disponiveis":
-        q += """ AND NOT EXISTS (SELECT 1 FROM encaminhamentos e WHERE e.candidato_id=cd.id
-                    AND e.status IN ('ENVIADO','EM_ANALISE','APROVADO'))"""
+        q += f" AND COALESCE({ultimo_status_sql}, '') NOT IN ('ENVIADO','EM_ANALISE','APROVADO')"
     elif filtro == "encaminhados":
-        q += """ AND EXISTS (SELECT 1 FROM encaminhamentos e WHERE e.candidato_id=cd.id
-                    AND e.status IN ('ENVIADO','EM_ANALISE','APROVADO'))"""
+        q += f" AND COALESCE({ultimo_status_sql}, '') IN ('ENVIADO','EM_ANALISE')"
+    elif filtro == "aprovados":
+        q += f" AND COALESCE({ultimo_status_sql}, '') = 'APROVADO'"
     if cpf:
         q += " AND REPLACE(REPLACE(REPLACE(cd.cpf, '.', ''), '-', ''), '/', '') LIKE ?"
         params.append(f"%{cpf}%")
@@ -179,6 +197,109 @@ def novo_candidato():
             conn.close()
         return redirect(url_for("main.candidatos"))
     return render_template("candidato_form.html", candidato=None, modalidade=session.get("role", "ESTAGIO"))
+
+
+# --- CONSULTA GERAL / HISTÓRICO DE PESSOAS ---
+@main_bp.route("/consulta-geral")
+def consulta_geral():
+    if session.get("role") == "GESTOR":
+        abort(403)  # O perfil gestor continua restrito a indicadores consolidados.
+    conn = get_conn()
+    termo_nome = request.args.get("nome", "").strip()
+    cpf_busca = _normalizar_cpf(request.args.get("cpf", ""))
+    pessoa_id = request.args.get("pessoa_id", type=int)
+    cpf_detalhe = _normalizar_cpf(request.args.get("cpf_detalhe", ""))
+    rows = conn.execute("SELECT * FROM candidatos ORDER BY nome COLLATE NOCASE, data_inscricao DESC").fetchall()
+    agrupadas = {}
+    for row in rows:
+        item = dict(row)
+        digits = _normalizar_cpf(item.get("cpf"))
+        key = digits if len(digits) == 11 else "registro:" + str(item["id"])
+        if key not in agrupadas or (item.get("data_inscricao") or "") > (agrupadas[key].get("data_inscricao") or ""):
+            agrupadas[key] = item
+    pessoas = sorted(agrupadas.values(), key=lambda p: (p.get("nome") or "").casefold())
+    if cpf_busca:
+        pessoas = [p for p in pessoas if cpf_busca in _normalizar_cpf(p.get("cpf"))]
+    elif termo_nome:
+        needle = termo_nome.casefold()
+        pessoas = [p for p in pessoas if needle in (p.get("nome") or "").casefold()]
+    selecionada = None
+    inscricoes = []
+    timeline = []
+    if cpf_detalhe or pessoa_id:
+        if cpf_detalhe:
+            inscricoes = [dict(r) for r in conn.execute(
+                "SELECT * FROM candidatos WHERE REPLACE(REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),'/',''),' ','')=? ORDER BY data_inscricao",
+                (cpf_detalhe,)).fetchall()]
+        else:
+            inscricoes = [dict(r) for r in conn.execute("SELECT * FROM candidatos WHERE id=?", (pessoa_id,)).fetchall()]
+        if inscricoes:
+            selecionada = inscricoes[0]
+            ids = [r["id"] for r in inscricoes]
+            placeholders = ",".join(["?"] * len(ids))
+            encaminhamentos = conn.execute(f"""
+                SELECT e.*, u.centro, u.nome AS unidade
+                FROM encaminhamentos e JOIN unidades u ON u.id=e.unidade_id
+                WHERE e.candidato_id IN ({placeholders})
+                ORDER BY COALESCE(e.data_resposta,e.data_envio),e.id
+            """, ids).fetchall()
+            for e in encaminhamentos:
+                status_label = {"ENVIADO":"Pré-encaminhado","EM_ANALISE":"Aguardando resposta",
+                                "APROVADO":"Aprovado","REJEITADO":"Rejeitado","DESISTIU":"Desistiu"}.get(e["status"], e["status"])
+                timeline.append({
+                    "data": e["data_resposta"] or e["data_aguardando_resposta"] or e["data_envio"],
+                    "tipo": "Processo seletivo / encaminhamento",
+                    "titulo": status_label,
+                    "local": f"{e['centro']} — {e['unidade']}",
+                    "detalhe": e["observacao_resposta"] or e["observacao"] or "",
+                    "status": e["status"],
+                })
+            convocacoes = conn.execute(f"""
+                SELECT cv.*,u.centro,u.nome AS unidade
+                FROM convocacoes cv JOIN unidades u ON u.id=cv.unidade_id
+                WHERE cv.candidato_id IN ({placeholders})
+                ORDER BY cv.data_envio,cv.id
+            """, ids).fetchall()
+            for cv in convocacoes:
+                timeline.append({
+                    "data": cv["data_envio"], "tipo": "Convocação",
+                    "titulo": cv["status"], "local": f"{cv['centro']} — {cv['unidade']}",
+                    "detalhe": "", "status": cv["status"],
+                })
+            rejeicoes = conn.execute(f"""
+                SELECT r.*,u.centro,u.nome AS unidade
+                FROM rejeicoes r JOIN unidades u ON u.id=r.unidade_id
+                WHERE r.candidato_id IN ({placeholders})
+                ORDER BY r.data_rejeicao,r.id
+            """, ids).fetchall()
+            for r in rejeicoes:
+                timeline.append({
+                    "data": r["data_rejeicao"], "tipo": "Registro de rejeição",
+                    "titulo": "Rejeitado", "local": f"{r['centro']} — {r['unidade']}",
+                    "detalhe": r["motivo"] or "", "status": "REJEITADO",
+                })
+            contratos = conn.execute(f"""
+                SELECT ct.*,u.centro,u.nome AS unidade,cd.modalidade
+                FROM contratos ct JOIN unidades u ON u.id=ct.unidade_id
+                JOIN candidatos cd ON cd.id=ct.candidato_id
+                WHERE ct.candidato_id IN ({placeholders})
+                ORDER BY ct.data_inicio,ct.id
+            """, ids).fetchall()
+            for ct in contratos:
+                timeline.append({
+                    "data": ct["data_termino"] or ct["data_fim"] or ct["data_inicio"],
+                    "tipo": "Vínculo de estágio / bolsa",
+                    "titulo": "Ativo" if ct["status"] == "ATIVO" else "Encerrado",
+                    "local": f"{ct['modalidade']} · {ct['centro']} — {ct['unidade']}",
+                    "detalhe": f"Início: {ct['data_inicio'] or '—'} · Término: {ct['data_termino'] or ct['data_fim'] or 'Em andamento'} · Prorrogação: {'Sim' if ct['renovacao']=='SIM' else 'Não'}"
+                               + (f" · Motivo: {ct['motivo_termino']}" if ct["motivo_termino"] else ""),
+                    "status": ct["status"],
+                })
+            timeline.sort(key=lambda x: (x["data"] or "", x["tipo"]))
+    conn.close()
+    return render_template("consulta_geral.html", pessoas=pessoas, termo_nome=termo_nome,
+                           cpf_busca=request.args.get("cpf", ""), selecionada=selecionada,
+                           inscricoes=inscricoes, timeline=timeline)
 
 
 # --- CONTRATOS ---
@@ -447,6 +568,7 @@ def contratos():
     nome = request.args.get("nome", "").strip()
     cpf_digitado = request.args.get("cpf", "").strip()
     cpf = re.sub(r"\D", "", cpf_digitado)
+    centro_filtro = request.args.get("centro", "").strip()
     prazo_filtro = request.args.get("prazo", "todos" if modalidade == "ESTAGIO" else "").strip()
     q = """SELECT ct.*, cd.nome, cd.cpf, cd.curso, u.nome AS unidade, u.centro
            FROM contratos ct
@@ -460,6 +582,9 @@ def contratos():
         if cpf:
             q += " AND REPLACE(REPLACE(REPLACE(REPLACE(cd.cpf,'.',''),'-',''),'/',''),' ','') LIKE ?"
             params.append(f"%{cpf}%")
+        if centro_filtro:
+            q += " AND u.centro = ?"
+            params.append(centro_filtro)
     else:
         if status:
             q += " AND ct.status = ?"
@@ -469,6 +594,7 @@ def contratos():
             params.append(f"%{nome}%")
     registros = conn.execute(q + " ORDER BY cd.nome", params).fetchall()
     unidades_edicao = conn.execute("SELECT id,centro,nome FROM unidades ORDER BY centro,nome").fetchall() if modalidade == "ESTAGIO" else []
+    centros = [r[0] for r in conn.execute("SELECT DISTINCT centro FROM unidades WHERE centro IS NOT NULL AND centro<>'' ORDER BY centro").fetchall()] if modalidade == "ESTAGIO" else []
     conn.close()
     prazos_por_id = {item["id"]: item for item in calcular_prazos(modalidade)}
     lista = []
@@ -492,7 +618,8 @@ def contratos():
             continue
         lista.append(item)
     return render_template("contratos.html", lista=lista, modalidade=modalidade, unidades=unidades_edicao,
-                           status_sel=status, nome_sel=nome, cpf_sel=cpf_digitado, prazo_sel=prazo_filtro)
+                           status_sel=status, nome_sel=nome, cpf_sel=cpf_digitado, prazo_sel=prazo_filtro,
+                           centros=centros, centro_sel=centro_filtro)
 
 @main_bp.route("/contratos/<int:cid>")
 def detalhe_contrato(cid):
@@ -1531,27 +1658,70 @@ def encaminhar_candidatos():
 @main_bp.route("/encaminhamentos")
 def encaminhamentos():
     modalidade = _modalidade_operacional()
+    unidade_filtro = request.args.get("unidade_id", type=int)
+    status_filtro = request.args.get("status", "").strip()
+    status_validos = {"ENVIADO", "EM_ANALISE", "APROVADO", "REJEITADO", "DESISTIU"}
+    if status_filtro not in status_validos and status_filtro != "VAGA_ABERTA":
+        status_filtro = ""
     conn = get_conn()
-    departamentos = conn.execute("""SELECT u.id,u.centro,u.nome,u.responsavel_nome,u.responsavel_email,
-        COUNT(CASE WHEN e.status IN ('ENVIADO','EM_ANALISE') THEN 1 END) AS pendentes
+    params = [modalidade]
+    where_unidade = ""
+    if unidade_filtro:
+        where_unidade = " AND u.id=?"
+        params.append(unidade_filtro)
+    if status_filtro in ("ENVIADO", "EM_ANALISE"):
+        status_condition = "e.status=?"
+        params.append(status_filtro)
+    else:
+        status_condition = "e.status IN ('ENVIADO','EM_ANALISE')"
+    departamentos = conn.execute(f"""SELECT u.id,u.centro,u.nome,u.responsavel_nome,u.responsavel_email,
+        COUNT(CASE WHEN {status_condition} THEN 1 END) AS pendentes
         FROM unidades u JOIN encaminhamentos e ON e.unidade_id=u.id AND e.modalidade=?
+        WHERE 1=1 {where_unidade}
         GROUP BY u.id,u.centro,u.nome,u.responsavel_nome,u.responsavel_email
-        HAVING COUNT(CASE WHEN e.status IN ('ENVIADO','EM_ANALISE') THEN 1 END)>0
-        ORDER BY u.centro,u.nome""", (modalidade,)).fetchall()
+        HAVING COUNT(CASE WHEN {status_condition} THEN 1 END)>0
+        ORDER BY u.centro,u.nome""",
+        ([modalidade] + ([status_filtro] if status_filtro in ("ENVIADO", "EM_ANALISE") else [])
+         + ([unidade_filtro] if unidade_filtro else [])
+         + ([status_filtro] if status_filtro in ("ENVIADO", "EM_ANALISE") else []))).fetchall()
     cards=[]
     for dpt in departamentos:
-        people=conn.execute("""SELECT e.id AS encaminhamento_id,e.status,e.data_aguardando_resposta,
+        people_status = status_filtro if status_filtro in ("ENVIADO", "EM_ANALISE") else None
+        people_sql = """SELECT e.id AS encaminhamento_id,e.status,e.data_aguardando_resposta,
             cd.id AS candidato_id,cd.nome,cd.curso,cd.periodo,cd.email,cd.contatos
             FROM encaminhamentos e JOIN candidatos cd ON cd.id=e.candidato_id
-            WHERE e.unidade_id=? AND e.modalidade=? AND e.status IN ('ENVIADO','EM_ANALISE')
-            ORDER BY e.data_envio,cd.nome""",(dpt["id"],modalidade)).fetchall()
+            WHERE e.unidade_id=? AND e.modalidade=? AND e.status IN ('ENVIADO','EM_ANALISE')"""
+        people_params = [dpt["id"], modalidade]
+        if people_status:
+            people_sql += " AND e.status=?"
+            people_params.append(people_status)
+        people = conn.execute(people_sql + " ORDER BY e.data_envio,cd.nome", people_params).fetchall()
         item=dict(dpt); item["candidatos"]=[dict(x) for x in people]; cards.append(item)
-    historico=conn.execute("""SELECT e.*,cd.nome AS candidato,cd.cpf,cd.curso,u.nome AS unidade,
+    historico_sql = """SELECT e.*,cd.nome AS candidato,cd.cpf,cd.curso,u.nome AS unidade,
         u.centro,v.descricao AS vaga FROM encaminhamentos e JOIN candidatos cd ON cd.id=e.candidato_id
         JOIN unidades u ON u.id=e.unidade_id LEFT JOIN vagas v ON v.id=e.vaga_id
-        WHERE e.modalidade=? ORDER BY e.data_envio DESC,e.id DESC""",(modalidade,)).fetchall()
+        WHERE e.modalidade=?"""
+    historico_params = [modalidade]
+    if unidade_filtro:
+        historico_sql += " AND u.id=?"; historico_params.append(unidade_filtro)
+    if status_filtro and status_filtro != "VAGA_ABERTA":
+        historico_sql += " AND e.status=?"; historico_params.append(status_filtro)
+    historico = conn.execute(historico_sql + " ORDER BY e.data_envio DESC,e.id DESC", historico_params).fetchall()
+    vagas_abertas = []
+    if status_filtro == "VAGA_ABERTA" or not status_filtro:
+        vagas_sql = """SELECT v.id,v.descricao,u.id AS unidade_id,u.centro,u.nome AS unidade
+            FROM vagas v JOIN unidades u ON u.id=v.unidade_id
+            WHERE v.modalidade=? AND v.status='ABERTA'"""
+        vagas_params = [modalidade]
+        if unidade_filtro:
+            vagas_sql += " AND u.id=?"; vagas_params.append(unidade_filtro)
+        vagas_abertas = conn.execute(vagas_sql + " ORDER BY u.centro,u.nome,v.id", vagas_params).fetchall()
     conn.close()
-    return render_template("encaminhamentos.html",departamentos=cards,historico=historico,modalidade=modalidade)
+    if status_filtro == "VAGA_ABERTA":
+        cards = []
+    return render_template("encaminhamentos.html",departamentos=cards,historico=historico,
+                           modalidade=modalidade,vagas_abertas=vagas_abertas,
+                           unidade_filtro=unidade_filtro,status_filtro=status_filtro)
 
 
 @main_bp.route("/encaminhamentos/<int:eid>/aguardando", methods=["POST"])
