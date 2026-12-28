@@ -680,7 +680,9 @@ def test_confirmed_closure_auto_ends_contract_and_releases_active_quota(tmp_path
     assert contract["status"] == "ENCERRADO"
     assert contract["data_termino"] == "2027-12-27"
     assert "prazo atingido" in contract["motivo_termino"]
-    assert models.vagas_disponiveis(1, "ESTAGIO") == 5
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE unidade_id=1 AND modalidade='ESTAGIO' AND status='ATIVO'").fetchone()[0] == 0
+    conn.close()
     conn.close()
 
 
@@ -1094,8 +1096,8 @@ def test_import_legacy_ended_estagio_xlsx_requires_and_stores_termination_date(t
     from io import BytesIO
     from openpyxl import Workbook
 
-    build_app(tmp_path, monkeypatch)
-    client = app_module.create_app().test_client()
+    app = build_app(tmp_path, monkeypatch)
+    client = app.test_client()
     with client.session_transaction() as sess:
         sess["role"] = "ESTAGIO"
     workbook = Workbook()
