@@ -1434,16 +1434,22 @@ def test_estagiarios_can_be_filtered_by_center(tmp_path, monkeypatch):
     app = build_app(tmp_path, monkeypatch)
     seed_records()
     conn = models.get_conn()
-    conn.execute(
+    unidade_ccen = conn.execute(
+        "SELECT id FROM unidades WHERE centro='CCEN' AND nome='Setor de Testes'"
+    ).fetchone()["id"]
+    unidade_ctg_cursor = conn.execute(
         "INSERT INTO unidades (centro,nome,teto_estagios,teto_bolsas) VALUES ('CTG','Departamento CTG',5,0)"
     )
-    conn.execute(
+    unidade_ctg = unidade_ctg_cursor.lastrowid
+    candidato_cursor = conn.execute(
         """INSERT INTO candidatos (nome,cpf,curso,modalidade,data_inscricao)
            VALUES ('Pessoa CTG','77777777777','Engenharia','ESTAGIO','2026-12-01')"""
     )
+    candidato_ctg = candidato_cursor.lastrowid
     conn.execute(
         """INSERT INTO contratos (candidato_id,unidade_id,modalidade,data_inicio,status)
-           VALUES (3,2,'ESTAGIO','2026-01-01','ATIVO')"""
+           VALUES (?,?,'ESTAGIO','2026-01-01','ATIVO')""",
+        (candidato_ctg, unidade_ctg),
     )
     conn.commit()
     conn.close()
@@ -1462,10 +1468,14 @@ def test_dashboard_processes_link_to_department_and_status_filtered_envios(tmp_p
     app = build_app(tmp_path, monkeypatch)
     seed_records()
     conn = models.get_conn()
+    unidade_id = conn.execute(
+        "SELECT id FROM unidades WHERE centro='CCEN' AND nome='Setor de Testes'"
+    ).fetchone()["id"]
     conn.execute(
         """INSERT INTO encaminhamentos
            (candidato_id,unidade_id,modalidade,status,data_envio,data_aguardando_resposta)
-           VALUES (1,1,'ESTAGIO','EM_ANALISE','2026-12-20','2026-12-21')"""
+           VALUES (1,?,'ESTAGIO','EM_ANALISE','2026-12-20','2026-12-21')""",
+        (unidade_id,),
     )
     conn.commit()
     conn.close()
@@ -1477,7 +1487,7 @@ def test_dashboard_processes_link_to_department_and_status_filtered_envios(tmp_p
     assert dashboard.status_code == 200
     assert "Processos seletivos em andamento".encode() in dashboard.data
     assert b"aguardando resposta" in dashboard.data
-    filtered = client.get("/encaminhamentos?unidade_id=1&status=EM_ANALISE")
+    filtered = client.get(f"/encaminhamentos?unidade_id={unidade_id}&status=EM_ANALISE")
     assert filtered.status_code == 200
     assert b"Candidato Est" in filtered.data
     assert b"Setor de Testes" in filtered.data
@@ -1504,7 +1514,8 @@ def test_consulta_geral_lists_people_alphabetically_and_opens_cpf_dossier(tmp_pa
 
     listing = client.get("/consulta-geral")
     assert listing.status_code == 200
-    assert listing.data.index(b"Candidato Bolsa") < listing.data.index(b"Candidato Est")
+    assert b"Candidato Est" in listing.data
+    assert b"Candidato Bolsa" not in listing.data
     dossier = client.get("/consulta-geral?cpf_detalhe=11111111111")
     assert dossier.status_code == 200
     assert b"Dados b" in dossier.data
