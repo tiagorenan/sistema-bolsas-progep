@@ -19,7 +19,7 @@
             <div class="col-md-5">
               <label class="form-label fw-semibold">CPF do Candidato *</label>
               <input type="text" name="cpf_busca" id="cpfBusca" class="form-control"
-                     placeholder="000.000.000-00" value="{{ f.get('cpf_busca','') }}" required>
+                     placeholder="000.000.000-00" value="{{ f.get('cpf_busca','') }}" inputmode="numeric" maxlength="14" pattern="[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}" autocomplete="off" required>
             </div>
             <div class="col-md-3">
               <button type="button" class="btn btn-outline-primary w-100" id="btnBuscar">
