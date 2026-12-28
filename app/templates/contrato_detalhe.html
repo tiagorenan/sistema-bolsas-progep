@@ -173,11 +173,11 @@
 
 <!-- Modal de edição do contrato -->
 <div class="modal fade" id="modalEditarContrato" tabindex="-1">
-  <div class="modal-dialog modal-xl modal-dialog-scrollable">
-    <div class="modal-content">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable" style="max-height:95vh">
+    <div class="modal-content" style="max-height:95vh;display:flex;flex-direction:column">
       <form method="post" action="{{ url_for('main.editar_contrato', cid=ct.id) }}">
-        <div class="modal-header"><h5 class="modal-title">Editar dados do contrato</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-        <div class="modal-body">
+        <div class="modal-header" style="position:sticky;top:0;z-index:2;background:#fff"><h5 class="modal-title">Editar dados do contrato</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body" style="max-height:90vh;overflow-y:auto;flex:1 1 auto">
           <div class="row g-3">
             <div class="col-md-4"><label class="form-label">Data de início *</label><input type="date" name="data_inicio" class="form-control" value="{{ ct.data_inicio }}" required></div>
             <div class="col-md-8"><label class="form-label">Unidade / Centro *</label><select name="unidade_id" class="form-select" required>{% for u in unidades %}<option value="{{ u.id }}" {% if u.id == ct.unidade_id %}selected{% endif %}>{{ u.centro }} — {{ u.nome }}</option>{% endfor %}</select></div>
@@ -205,7 +205,7 @@
             <div class="col-md"><label class="form-label">Alerta 2 (dias)</label><input type="number" min="0" name="alerta_dias_2" class="form-control" value="{{ ct.alerta_dias_2 or '' }}"></div>
           </div>
         </div>
-        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-ufpe"><i class="bi bi-save me-1"></i>Salvar alterações</button></div>
+        <div class="modal-footer" style="position:sticky;bottom:0;z-index:2;background:#fff"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-ufpe"><i class="bi bi-save me-1"></i>Salvar alterações</button></div>
       </form>
     </div>
   </div>
