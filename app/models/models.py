@@ -456,7 +456,7 @@ def calcular_alertas():
 
 def cpf_ativo_em_outro_setor(cpf: str, modalidade: str, unidade_id: int | None = None) -> bool:
     """Bloqueia somente se já existir vínculo ATIVO; contratos encerrados não impedem recontratação."""
-    cpf_normalizado = re.sub(r"\\D", "", cpf or "")
+    cpf_normalizado = re.sub(r"\D", "", cpf or "")
     conn = get_conn()
     try:
         q = """
