@@ -76,6 +76,10 @@ def dashboard():
         AND status IN ('ABERTA','EM_SELECAO') GROUP BY unidade_id) vg ON vg.unidade_id=u.id
         WHERE COALESCE(ep.pre_encaminhados,0)>0 OR COALESCE(ep.aguardando,0)>0 OR COALESCE(vg.vagas_abertas,0)>0
         ORDER BY u.centro,u.nome""",(modalidade,modalidade)).fetchall()
+    vagas_em_andamento = c.execute("""SELECT v.id,v.unidade_id,v.descricao,v.status,u.centro,u.nome AS departamento
+        FROM vagas v JOIN unidades u ON u.id=v.unidade_id
+        WHERE v.modalidade='ESTAGIO' AND v.status IN ('ABERTA','EM_SELECAO')
+        ORDER BY CASE v.status WHEN 'ABERTA' THEN 0 ELSE 1 END,u.centro,u.nome,v.id DESC""").fetchall() if modalidade == "ESTAGIO" else []
     mostrar_todos_centros = request.args.get("todos") == "1"
     ocupacao = c.execute("""
         SELECT u.centro,
@@ -122,6 +126,7 @@ def dashboard():
         pendencias_renovacao=pendencias_renovacao,
         mostrar_todos_centros=mostrar_todos_centros,
         processos_em_andamento=processos_em_andamento,
+        vagas_em_andamento=vagas_em_andamento,
     )
 
 # --- CONSULTA GERAL / HISTÓRICO DE PESSOAS ---
@@ -196,6 +201,7 @@ def candidatos():
     nome = request.args.get("nome", "").strip()
     cpf = re.sub(r"\D", "", request.args.get("cpf", ""))
     filtro = request.args.get("situacao", "disponiveis")
+    vaga_filtro = request.args.get("vaga_id", type=int)
     q = """SELECT cd.*,
              (SELECT e.status FROM encaminhamentos e WHERE e.candidato_id=cd.id ORDER BY e.id DESC LIMIT 1) AS ultimo_status,
              (SELECT COUNT(*) FROM convocacoes cv WHERE cv.candidato_id=cd.id) AS total_conv,
@@ -218,12 +224,24 @@ def candidatos():
         q += " AND cd.nome LIKE ?"; params.append(f"%{nome}%")
     if curso:
         q += " AND cd.curso LIKE ?"; params.append(f"%{curso}%")
+    if vaga_filtro:
+        vaga_selecionada = conn.execute("""SELECT v.id,v.unidade_id,v.descricao,v.status,u.centro,u.nome AS departamento
+            FROM vagas v JOIN unidades u ON u.id=v.unidade_id
+            WHERE v.id=? AND v.modalidade=? AND v.status IN ('ABERTA','EM_SELECAO')""",(vaga_filtro,modalidade)).fetchone()
+        if not vaga_selecionada:
+            vaga_filtro = None
+    else:
+        vaga_selecionada = None
     lista = conn.execute(q + " ORDER BY cd.data_inscricao, cd.nome", params).fetchall()
     cursos = [r[0] for r in conn.execute("SELECT DISTINCT curso FROM candidatos WHERE modalidade=? ORDER BY curso", (modalidade,)).fetchall()]
-    unidades = conn.execute("SELECT id, centro, nome FROM unidades ORDER BY centro,nome").fetchall()
+    vagas_disponiveis = conn.execute("""SELECT v.id,v.unidade_id,v.descricao,v.status,u.centro,u.nome AS departamento
+        FROM vagas v JOIN unidades u ON u.id=v.unidade_id
+        WHERE v.modalidade=? AND v.status IN ('ABERTA','EM_SELECAO')
+        ORDER BY u.centro,u.nome,v.id DESC""",(modalidade,)).fetchall()
     conn.close()
     return render_template("candidatos.html", lista=lista, modalidade=modalidade, cursos=cursos,
-        unidades=unidades, curso_sel=curso, nome_sel=nome, cpf_sel=request.args.get("cpf", ""),
+        vagas_disponiveis=vagas_disponiveis, vaga_filtro=vaga_filtro, vaga_selecionada=vaga_selecionada,
+        curso_sel=curso, nome_sel=nome, cpf_sel=request.args.get("cpf", ""),
         situacao_sel=filtro)
 
 
@@ -1566,27 +1584,22 @@ def encaminhar_candidatos():
     unico = request.form.get("candidato_id", type=int)
     if unico: ids.append(unico)
     ids = list(dict.fromkeys(ids))
-    unidade_id = request.form.get("unidade_id", type=int)
     vaga_id = request.form.get("vaga_id", type=int)
+    unidade_id = None
     if not ids:
         flash("Selecione pelo menos um candidato antes de pré-encaminhar.", "warning")
-        return redirect(url_for("main.candidatos"))
-    if not unidade_id:
-        flash("Selecione o Departamento de destino. Nenhum candidato foi encaminhado.", "danger")
+        return redirect(url_for("main.candidatos", vaga_id=vaga_id))
+    if not vaga_id:
+        flash("Selecione uma vaga com processo seletivo em andamento. Nenhum candidato foi encaminhado.", "danger")
         return redirect(url_for("main.candidatos"))
     conn = get_conn()
-    unidade = conn.execute("SELECT id FROM unidades WHERE id=?", (unidade_id,)).fetchone()
-    if not unidade:
+    vaga = conn.execute("""SELECT id,unidade_id FROM vagas
+        WHERE id=? AND modalidade=? AND status IN ('ABERTA','EM_SELECAO')""",(vaga_id,modalidade)).fetchone()
+    if not vaga:
         conn.close()
-        flash("O departamento selecionado não foi encontrado. Atualize a página e tente novamente.", "danger")
+        flash("A vaga selecionada não está mais disponível. Atualize a página e escolha outra.", "danger")
         return redirect(url_for("main.candidatos"))
-    if vaga_id:
-        vaga = conn.execute("SELECT id FROM vagas WHERE id=? AND unidade_id=? AND modalidade=? AND status IN ('ABERTA','EM_SELECAO')",
-                            (vaga_id, unidade_id, modalidade)).fetchone()
-        if not vaga:
-            conn.close()
-            flash("A vaga selecionada não pertence ao departamento ou não está disponível.", "danger")
-            return redirect(url_for("main.candidatos"))
+    unidade_id = vaga["unidade_id"]
     enviados = 0
     try:
         for candidato_id in ids:
