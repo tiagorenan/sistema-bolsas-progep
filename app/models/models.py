@@ -120,6 +120,32 @@ def init_db():
         quantidade_excluida INTEGER NOT NULL
     )""")
 
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS lixeira_registros (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ocorrido_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        usuario_executor TEXT NOT NULL,
+        role_executor TEXT NOT NULL,
+        modalidade TEXT NOT NULL,
+        tipo_registro TEXT NOT NULL,
+        quantidade INTEGER NOT NULL,
+        motivo TEXT,
+        payload TEXT NOT NULL,
+        restaurado_em TEXT,
+        restaurado_por TEXT
+    )""")
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS logs_auditoria (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ocorrido_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        usuario_executor TEXT NOT NULL,
+        role_executor TEXT NOT NULL,
+        acao TEXT NOT NULL,
+        entidade TEXT NOT NULL,
+        entidade_id TEXT,
+        detalhes TEXT
+    )""")
+
     # ── Unidades e vagas ──────────────────────────────────────────────
     c.execute("""
     CREATE TABLE IF NOT EXISTS unidades (
