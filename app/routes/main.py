@@ -2308,6 +2308,7 @@ def excluir_registros():
         # Remove primeiro os dependentes para respeitar as chaves estrangeiras.
         if contract_ids:
             marks = ",".join("?" for _ in contract_ids)
+            conn.execute(f"DELETE FROM pagamentos WHERE contrato_id IN ({marks})", contract_ids)
             conn.execute(f"DELETE FROM frequencias WHERE contrato_id IN ({marks})", contract_ids)
             conn.execute(f"DELETE FROM avisos_renovacao WHERE contrato_id IN ({marks})", contract_ids)
             conn.execute(f"DELETE FROM contratos WHERE id IN ({marks})", contract_ids)
