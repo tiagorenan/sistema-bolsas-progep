@@ -1974,6 +1974,10 @@ def test_deleted_candidate_can_be_restored_from_manager_trash(tmp_path, monkeypa
         """INSERT INTO frequencias (contrato_id, mes_ref, status_freq)
            VALUES (1,'2026-02','PENDENTE')"""
     )
+    conn.execute(
+        """INSERT INTO pagamentos (contrato_id, competencia, valor_bolsa, status)
+           VALUES (1,'2026-02',900,'FECHADO')"""
+    )
     conn.commit()
     conn.close()
     client = app.test_client()
@@ -2004,6 +2008,7 @@ def test_deleted_candidate_can_be_restored_from_manager_trash(tmp_path, monkeypa
     assert conn.execute("SELECT COUNT(*) FROM contratos WHERE id=1").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM encaminhamentos WHERE candidato_id=1").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM frequencias WHERE contrato_id=1").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM pagamentos WHERE contrato_id=1 AND status='FECHADO'").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM lixeira_registros WHERE restaurado_em IS NOT NULL").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM logs_auditoria WHERE acao='RESTAURAR'").fetchone()[0] == 1
     conn.close()
