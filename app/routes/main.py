@@ -2326,6 +2326,14 @@ def excluir_registros():
                VALUES (?, ?, ?, ?)""",
             (session.get("display_name") or session.get("username") or "Usuário", role, tipo_log, quantidade),
         )
+        conn.execute(
+            """INSERT INTO logs_auditoria
+               (usuario_executor, role_executor, acao, entidade, entidade_id, detalhes)
+               VALUES (?, ?, 'EXCLUIR_PARA_LIXEIRA', ?, ?, ?)""",
+            (session.get("display_name") or session.get("username") or "Usuário",
+             role, tipo_log, ",".join(map(str, candidate_ids or contract_ids)),
+             request.form.get("motivo_exclusao", "").strip() or "Exclusão arquivada na lixeira"),
+        )
         conn.commit()
         flash(f"Exclusão concluída: {quantidade} registro(s) removido(s).", "success")
     except Exception:
