@@ -60,7 +60,7 @@
       {% if session.get('role') == 'BOLSA' %}<a class="nav-link {% if request.endpoint in ['main.pagamento_bolsas','main.exportar_folha_bolsas'] %}active{% endif %}" href="{{ url_for('main.pagamento_bolsas') }}"><i class="bi bi-file-earmark-spreadsheet"></i> Pagamento PROMULTI</a>{% endif %}
     </nav>
     {% else %}
-    <nav class="nav flex-column"><span class="nav-section">Acompanhamento</span><a class="nav-link active" href="{{ url_for('main.dashboard') }}"><i class="bi bi-bar-chart-line"></i> Indicadores consolidados</a><a class="nav-link {% if request.endpoint=='main.regras_prazo' %}active{% endif %}" href="{{ url_for('main.regras_prazo') }}"><i class="bi bi-calendar2-check"></i> Regras de prazo</a></nav>
+    <nav class="nav flex-column"><span class="nav-section">Acompanhamento</span><a class="nav-link active" href="{{ url_for('main.dashboard') }}"><i class="bi bi-bar-chart-line"></i> Indicadores consolidados</a><a class="nav-link {% if request.endpoint=='main.regras_prazo' %}active{% endif %}" href="{{ url_for('main.regras_prazo') }}"><i class="bi bi-calendar2-check"></i> Regras de prazo</a><a class="nav-link {% if request.endpoint=='main.lixeira_registros' %}active{% endif %}" href="{{ url_for('main.lixeira_registros') }}"><i class="bi bi-trash3"></i> Lixeira e restauração</a></nav>
     {% endif %}
     {% if session.get('username') %}<nav class="nav flex-column mt-2"><span class="nav-section">Conta</span><a class="nav-link {% if request.endpoint=='profile' %}active{% endif %}" href="{{ url_for('profile') }}"><i class="bi bi-person-gear"></i> Meu perfil</a></nav>{% endif %}
   </aside>

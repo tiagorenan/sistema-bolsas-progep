@@ -1,5 +1,5 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, abort, session
-import os, re, openpyxl
+import os, re, openpyxl, json
 from datetime import datetime, date, date
 from werkzeug.security import check_password_hash
 
@@ -2157,6 +2157,36 @@ def contratos_encerrados():
     return render_template("contratos_encerrados.html",lista=rows,cpf_sel=request.args.get("cpf",""),nome_sel=nome,modalidade=modalidade)
 
 # --- EXCLUSÃO CONTROLADA DE REGISTROS ---
+
+def _snapshot_registros(conn, candidate_ids, contract_ids):
+    def rows(table, where, params):
+        return [dict(row) for row in conn.execute(f"SELECT * FROM {table} WHERE {where}", params).fetchall()]
+    snapshot = {"candidatos": [], "contratos": [], "pagamentos": [], "frequencias": [],
+                "avisos_renovacao": [], "encaminhamentos": [], "rejeicoes": [], "convocacoes": []}
+    if candidate_ids:
+        marks = ",".join("?" for _ in candidate_ids)
+        snapshot["candidatos"] = rows("candidatos", f"id IN ({marks})", candidate_ids)
+        for table in ("encaminhamentos", "rejeicoes", "convocacoes"):
+            snapshot[table] = rows(table, f"candidato_id IN ({marks})", candidate_ids)
+    if contract_ids:
+        marks = ",".join("?" for _ in contract_ids)
+        snapshot["contratos"] = rows("contratos", f"id IN ({marks})", contract_ids)
+        for table in ("pagamentos", "frequencias", "avisos_renovacao"):
+            snapshot[table] = rows(table, f"contrato_id IN ({marks})", contract_ids)
+    return snapshot
+
+
+def _restore_snapshot(conn, snapshot):
+    order = ("candidatos", "contratos", "pagamentos", "frequencias", "avisos_renovacao",
+             "encaminhamentos", "rejeicoes", "convocacoes")
+    for table in order:
+        for record in snapshot.get(table, []):
+            columns = list(record.keys())
+            marks = ",".join("?" for _ in columns)
+            conn.execute(f"INSERT INTO {table} ({','.join(columns)}) VALUES ({marks})",
+                         [record[column] for column in columns])
+
+
 @main_bp.route("/registros/excluir", methods=["POST"])
 def excluir_registros():
     role = session.get("role")
@@ -2263,9 +2293,22 @@ def excluir_registros():
             flash("Nenhum contrato elegível foi encontrado para exclusão.", "warning")
             return redirect(destino)
 
+        snapshot = _snapshot_registros(conn, candidate_ids, contract_ids)
+        quantidade = len(candidate_ids) if candidate_ids else len(contract_ids)
+        conn.execute(
+            """INSERT INTO lixeira_registros
+               (usuario_executor, role_executor, modalidade, tipo_registro, quantidade, motivo, payload)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (session.get("display_name") or session.get("username") or "Usuário",
+             role, modalidade, tipo_log, quantidade,
+             request.form.get("motivo_exclusao", "").strip() or None,
+             json.dumps(snapshot, ensure_ascii=False, default=str)),
+        )
+
         # Remove primeiro os dependentes para respeitar as chaves estrangeiras.
         if contract_ids:
             marks = ",".join("?" for _ in contract_ids)
+            conn.execute(f"DELETE FROM pagamentos WHERE contrato_id IN ({marks})", contract_ids)
             conn.execute(f"DELETE FROM frequencias WHERE contrato_id IN ({marks})", contract_ids)
             conn.execute(f"DELETE FROM avisos_renovacao WHERE contrato_id IN ({marks})", contract_ids)
             conn.execute(f"DELETE FROM contratos WHERE id IN ({marks})", contract_ids)
@@ -2284,6 +2327,14 @@ def excluir_registros():
                VALUES (?, ?, ?, ?)""",
             (session.get("display_name") or session.get("username") or "Usuário", role, tipo_log, quantidade),
         )
+        conn.execute(
+            """INSERT INTO logs_auditoria
+               (usuario_executor, role_executor, acao, entidade, entidade_id, detalhes)
+               VALUES (?, ?, 'EXCLUIR_PARA_LIXEIRA', ?, ?, ?)""",
+            (session.get("display_name") or session.get("username") or "Usuário",
+             role, tipo_log, ",".join(map(str, candidate_ids or contract_ids)),
+             request.form.get("motivo_exclusao", "").strip() or "Exclusão arquivada na lixeira"),
+        )
         conn.commit()
         flash(f"Exclusão concluída: {quantidade} registro(s) removido(s).", "success")
     except Exception:
@@ -2293,4 +2344,52 @@ def excluir_registros():
         conn.close()
 
     return redirect(destino)
+
+@main_bp.route("/lixeira")
+def lixeira_registros():
+    if session.get("role") != "GESTOR":
+        abort(403)
+    conn = get_conn()
+    itens = conn.execute(
+        """SELECT id, ocorrido_em, usuario_executor, role_executor, modalidade,
+                  tipo_registro, quantidade, motivo, restaurado_em, restaurado_por
+           FROM lixeira_registros ORDER BY id DESC LIMIT 200"""
+    ).fetchall()
+    conn.close()
+    return render_template("lixeira.html", itens=itens)
+
+
+@main_bp.route("/lixeira/<int:item_id>/restaurar", methods=["POST"])
+def restaurar_lixeira(item_id):
+    if session.get("role") != "GESTOR":
+        abort(403)
+    motivo = request.form.get("motivo_restauracao", "").strip()
+    if len(motivo) < 8:
+        flash("Informe uma justificativa de pelo menos 8 caracteres para restaurar.", "warning")
+        return redirect(url_for("main.lixeira_registros"))
+    conn = get_conn()
+    try:
+        item = conn.execute("SELECT * FROM lixeira_registros WHERE id=? AND restaurado_em IS NULL", (item_id,)).fetchone()
+        if not item:
+            flash("Registro não encontrado ou já restaurado.", "warning")
+            return redirect(url_for("main.lixeira_registros"))
+        _restore_snapshot(conn, json.loads(item["payload"]))
+        executor = session.get("display_name") or session.get("username") or "Gestor"
+        conn.execute("UPDATE lixeira_registros SET restaurado_em=CURRENT_TIMESTAMP, restaurado_por=? WHERE id=?", (executor, item_id))
+        conn.execute(
+            """INSERT INTO logs_auditoria (usuario_executor, role_executor, acao, entidade, entidade_id, detalhes)
+               VALUES (?, 'GESTOR', 'RESTAURAR', 'LIXEIRA', ?, ?)""",
+            (executor, str(item_id), motivo),
+        )
+        conn.commit()
+        flash("Registros restaurados com sucesso. Confira os vínculos e históricos relacionados.", "success")
+    except Exception:
+        conn.rollback()
+        flash("Não foi possível restaurar. Pode existir conflito com registros atuais; nada foi alterado.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("main.lixeira_registros"))
+
+
+
 

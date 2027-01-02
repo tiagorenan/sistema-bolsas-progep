@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Lixeira e restauração – SUGEB{% endblock %}
+{% block page_title %}Lixeira e restauração{% endblock %}
+{% block content %}
+<div class="page-intro">
+  <h2>Lixeira administrativa</h2>
+  <p>Exclusões ficam arquivadas para permitir recuperação. A restauração exige justificativa e é registrada na auditoria.</p>
+</div>
+<div class="alert alert-warning"><strong>Atenção:</strong> restaurar registros com IDs ou vínculos já utilizados pode gerar conflito. Nesses casos, a operação é cancelada integralmente.</div>
+<div class="card">
+  <div class="card-header">Exclusões recentes (até 200 registros)</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr><th>Data</th><th>Operador</th><th>Modalidade</th><th>Tipo</th><th>Qtd.</th><th>Justificativa</th><th>Status / ação</th></tr></thead>
+        <tbody>
+        {% for item in itens %}
+          <tr>
+            <td class="text-nowrap">{{ item.ocorrido_em }}</td>
+            <td>{{ item.usuario_executor }}<small class="d-block text-muted">{{ item.role_executor }}</small></td>
+            <td>{{ 'Estágio' if item.modalidade == 'ESTAGIO' else 'Bolsa PROMULTI' }}</td>
+            <td>{{ item.tipo_registro|replace('_',' ')|title }}</td>
+            <td>{{ item.quantidade }}</td>
+            <td>{{ item.motivo or 'Não informada' }}</td>
+            <td>
+              {% if item.restaurado_em %}
+                <span class="badge text-bg-success">Restaurado</span>
+                <small class="d-block text-muted">{{ item.restaurado_em }} · {{ item.restaurado_por }}</small>
+              {% else %}
+                <form method="post" action="{{ url_for('main.restaurar_lixeira', item_id=item.id) }}" class="d-grid gap-2" onsubmit="return confirm('Confirma restaurar todos os registros e históricos deste lote?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input class="form-control form-control-sm" name="motivo_restauracao" minlength="8" required placeholder="Justificativa da restauração">
+                  <button class="btn btn-sm btn-outline-primary"><i class="bi bi-arrow-counterclockwise me-1"></i>Restaurar lote</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="text-center text-muted py-4">Nenhuma exclusão arquivada até o momento.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

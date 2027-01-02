@@ -1959,3 +1959,65 @@ def test_bolsa_payment_workspace_and_manager_reopen(tmp_path, monkeypatch):
     payment = conn.execute("SELECT status FROM pagamentos WHERE id=?", (payment_id,)).fetchone()
     assert payment["status"] == "PREVIA"
     conn.close()
+
+
+def test_deleted_candidate_can_be_restored_from_manager_trash(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    seed_records()
+    _create_admin_account()
+    conn = models.get_conn()
+    conn.execute(
+        """INSERT INTO encaminhamentos (candidato_id, unidade_id, modalidade, status, data_envio)
+           VALUES (1,1,'ESTAGIO','ENVIADO','2026-01-12')"""
+    )
+    conn.execute(
+        """INSERT INTO frequencias (contrato_id, mes_ref, status_freq)
+           VALUES (1,'2026-02','PENDENTE')"""
+    )
+    conn.execute(
+        """INSERT INTO pagamentos (contrato_id, competencia, valor_bolsa, status)
+           VALUES (1,'2026-02',900,'FECHADO')"""
+    )
+    conn.commit()
+    conn.close()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+        sess["username"] = "operador-estagio"
+    deleted = client.post("/registros/excluir", data={
+        "tipo": "candidato", "ids": ["1"], "senha_administrador": "senha-admin-segura",
+        "motivo_exclusao": "Registro de demonstração removido por engano"
+    })
+    assert deleted.status_code == 302
+    conn = models.get_conn()
+    item = conn.execute("SELECT id FROM lixeira_registros").fetchone()
+    assert item is not None
+    assert conn.execute("SELECT COUNT(*) FROM logs_auditoria WHERE acao='EXCLUIR_PARA_LIXEIRA'").fetchone()[0] == 1
+    conn.close()
+    with client.session_transaction() as sess:
+        sess["role"] = "GESTOR"
+        sess["username"] = "admin-teste"
+        sess["display_name"] = "Administrador Geral"
+    assert client.get("/lixeira").status_code == 200
+    restored = client.post(f"/lixeira/{item['id']}/restaurar", data={
+        "motivo_restauracao": "Exclusão realizada por engano"
+    })
+    assert restored.status_code == 302
+    conn = models.get_conn()
+    assert conn.execute("SELECT COUNT(*) FROM candidatos WHERE id=1").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM contratos WHERE id=1").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM encaminhamentos WHERE candidato_id=1").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM frequencias WHERE contrato_id=1").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM pagamentos WHERE contrato_id=1 AND status='FECHADO'").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM lixeira_registros WHERE restaurado_em IS NOT NULL").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM logs_auditoria WHERE acao='RESTAURAR'").fetchone()[0] == 1
+    conn.close()
+
+
+def test_only_manager_can_access_trash(tmp_path, monkeypatch):
+    app = build_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["role"] = "ESTAGIO"
+    assert client.get("/lixeira").status_code == 403
+    assert client.post("/lixeira/1/restaurar", data={"motivo_restauracao":"Teste válido"}).status_code == 403
